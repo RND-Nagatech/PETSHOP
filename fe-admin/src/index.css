@@ -1,0 +1,32 @@
+@import "tailwindcss";
+@import "./lib/theme.css";
+
+/* Aligned with Data Groomer: inset from viewport + stable horizontal scroll for wide tables */
+@layer components {
+  .admin-page-inner {
+    margin-left: auto;
+    margin-right: auto;
+    width: 100%;
+    min-width: 0;
+    max-width: min(100%, 1480px);
+  }
+  .admin-table-x {
+    position: relative;
+    z-index: 20;
+    min-height: 0;
+    overflow-x: auto;
+    overflow-y: visible;
+    padding-bottom: 1.75rem;
+    touch-action: pan-x;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-gutter: stable;
+  }
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: Poppins, system-ui, sans-serif;
+  color: var(--text-primary);
+  background: linear-gradient(180deg, #faf7ff 0%, #ffffff 100%);
+}
