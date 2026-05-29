@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
-  Bell,
   CalendarDays,
   Check,
   Clock3,
@@ -26,13 +25,15 @@ import {
   AppDropdown,
   type DropdownOption,
 } from "../components/ui/app-dropdown";
-import { api } from '../services/api';
-import generateBookingInvoicePDF from '../lib/invoice';
-import { useAuthStore } from '../store/auth-store';
+import { api } from "../services/api";
+import generateBookingInvoicePDF from "../lib/invoice";
+import { useAuthStore } from "../store/auth-store";
 import { CurrencyInput } from "../components/ui/currency-input";
 import { NumberInput } from "../components/ui/number-input";
 import type {
   Booking,
+  BookingDeliveryStatus,
+  BookingServiceSelectionPayload,
   BookingStatus,
   CreateBookingPayload,
   UpdateBookingPayload,
@@ -42,6 +43,7 @@ import type {
   GroomingPriceRule,
   GroomingServiceItem,
 } from "../services/grooming-service";
+import { NotificationBell } from "../components/notifications/notification-bell";
 
 const tabs: Array<"Semua" | BookingStatus> = [
   "Semua",
@@ -73,6 +75,21 @@ const statusTone: Record<BookingStatus, string> = {
   Selesai: "bg-[#daf6e4] text-[#19a55a]",
   Dibatalkan: "bg-[#ffe1df] text-[#ff3b35]",
 };
+
+const deliveryFlow: BookingDeliveryStatus[] = [
+  "Menunggu Jemput",
+  "Dijemput",
+  "Diantar ke Rumah",
+  "Selesai",
+];
+
+function getNextDeliveryStatus(
+  status?: BookingDeliveryStatus,
+): BookingDeliveryStatus | null {
+  const currentIndex = deliveryFlow.indexOf(status ?? "Menunggu Jemput");
+  if (currentIndex < 0 || currentIndex >= deliveryFlow.length - 1) return null;
+  return deliveryFlow[currentIndex + 1];
+}
 
 function formatTime(value: string) {
   return new Intl.DateTimeFormat("id-ID", {
@@ -289,37 +306,227 @@ function CustomerPetPicker({
 }
 
 function PricingPreview({
-  service,
-  rule,
+  items,
   petWeightKg,
 }: {
-  service?: GroomingServiceItem;
-  rule?: GroomingPriceRule;
+  items: Array<{
+    service: GroomingServiceItem;
+    rule?: GroomingPriceRule;
+  }>;
   petWeightKg?: number | "";
 }) {
+  const total = items.reduce((sum, item) => sum + (item.rule?.price ?? 0), 0);
+  const hasInvalidRule = items.some((item) => !item.rule);
   return (
     <div className="rounded-[18px] border border-[#e5defd] bg-[linear-gradient(135deg,#fbfaff,#f3eeff)] p-4 md:col-span-2">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="text-[12px] font-extrabold text-[#6b7280]">
-            Estimasi Harga
+            Total Estimasi Harga
           </p>
           <p className="mt-1 text-[24px] font-extrabold tracking-[-0.04em] text-[#6100e8]">
-            {rule ? formatCurrency(rule.price) : "-"}
+            {items.length && !hasInvalidRule ? formatCurrency(total) : "-"}
           </p>
         </div>
         <div className="rounded-full bg-white px-4 py-2 text-[12px] font-extrabold text-[#303852] shadow-sm">
-          {rule
-            ? `${rule.label}${rule.condition ? ` • ${rule.condition}` : ""}`
-            : "Rule belum cocok"}
+          {items.length} layanan dipilih
         </div>
       </div>
-      <p className="mt-3 text-[12px] font-semibold leading-relaxed text-[#6b7280]">
-        {getPricingHint(service)}
-        {service?.pricingType === "by_size" && petWeightKg !== "" && !rule
-          ? " Berat ini belum masuk ke rule harga manapun."
-          : ""}
-      </p>
+      <div className="mt-3 space-y-2">
+        {items.length === 0 ? (
+          <p className="text-[12px] font-semibold leading-relaxed text-[#6b7280]">
+            Pilih minimal satu layanan untuk melihat harga.
+          </p>
+        ) : (
+          items.map((item) => (
+            <div
+              key={item.service.id}
+              className="flex items-center justify-between gap-3 rounded-[12px] bg-white/75 px-3 py-2 text-[12px] font-bold"
+            >
+              <span className="min-w-0 flex-1 truncate">
+                {item.service.name}
+                {item.rule
+                  ? ` • ${item.rule.label}${item.rule.condition ? ` (${item.rule.condition})` : ""}`
+                  : " • rule belum cocok"}
+              </span>
+              <span className="shrink-0 text-[#6100e8]">
+                {item.rule ? formatCurrency(item.rule.price) : "-"}
+              </span>
+            </div>
+          ))
+        )}
+      </div>
+      {items.some((item) => item.service.pricingType === "by_size") && (
+        <p className="mt-3 text-[12px] font-semibold leading-relaxed text-[#6b7280]">
+          Harga layanan berbasis berat mengikuti berat hewan{" "}
+          {petWeightKg !== "" ? `${petWeightKg} kg` : "yang diinput"}.
+        </p>
+      )}
+    </div>
+  );
+}
+
+type SelectedBookingService = {
+  serviceId: string;
+  selectedRuleIndex: string;
+};
+
+function getSelectedServiceItems(
+  selectedServices: SelectedBookingService[],
+  groomingServices: GroomingServiceItem[],
+  petWeightKg: number | "",
+) {
+  return selectedServices
+    .map((selected) => {
+      const service = groomingServices.find(
+        (item) => item.id === selected.serviceId,
+      );
+      if (!service) return undefined;
+      return {
+        selected,
+        service,
+        rule: getPricingRule(service, petWeightKg, selected.selectedRuleIndex),
+      };
+    })
+    .filter(Boolean) as Array<{
+    selected: SelectedBookingService;
+    service: GroomingServiceItem;
+    rule?: GroomingPriceRule;
+  }>;
+}
+
+function buildBookingServicesPayload(
+  items: ReturnType<typeof getSelectedServiceItems>,
+  petWeightKg: number | "",
+): BookingServiceSelectionPayload[] {
+  return items.map(({ selected, service, rule }) => ({
+    serviceId: service.id,
+    service: service.name,
+    petWeightKg:
+      service.pricingType === "by_size" && petWeightKg !== ""
+        ? petWeightKg
+        : undefined,
+    selectedPriceRuleIndex: selected.selectedRuleIndex
+      ? Number(selected.selectedRuleIndex)
+      : undefined,
+    selectedPriceRuleLabel: rule?.label,
+  }));
+}
+
+function MultiServicePicker({
+  services,
+  selectedServices,
+  isLoading,
+  petWeightKg,
+  onChange,
+}: {
+  services: GroomingServiceItem[];
+  selectedServices: SelectedBookingService[];
+  isLoading?: boolean;
+  petWeightKg: number | "";
+  onChange: (services: SelectedBookingService[]) => void;
+}) {
+  const availableOptions: DropdownOption[] = services
+    .filter(
+      (service) =>
+        !selectedServices.some((selected) => selected.serviceId === service.id),
+    )
+    .map((service) => ({
+      value: service.id,
+      label: service.name,
+      description: `${service.shortDescription} • mulai ${formatCurrency(service.startingPrice)}`,
+      meta: service.durationMinutes ? `${service.durationMinutes}m` : undefined,
+    }));
+  const selectedItems = getSelectedServiceItems(
+    selectedServices,
+    services,
+    petWeightKg,
+  );
+
+  return (
+    <div className="rounded-[18px] border border-[#dde2ec] bg-white p-3">
+      <AppDropdown
+        value=""
+        options={availableOptions}
+        placeholder={isLoading ? "Memuat layanan..." : "Tambah layanan"}
+        disabled={isLoading}
+        onChange={(serviceId) =>
+          onChange([...selectedServices, { serviceId, selectedRuleIndex: "" }])
+        }
+      />
+      <div className="mt-3 space-y-2">
+        {selectedItems.length === 0 ? (
+          <p className="rounded-[14px] bg-[#f7f8fb] px-3 py-3 text-[12px] font-semibold text-[#6b7280]">
+            Belum ada layanan dipilih. Kamu bisa pilih lebih dari satu layanan.
+          </p>
+        ) : (
+          selectedItems.map(({ selected, service, rule }) => {
+            const coatOptions: DropdownOption[] = service.prices.map(
+              (priceRule, index) => ({
+                value: String(index),
+                label: priceRule.label,
+                description: priceRule.condition || service.shortDescription,
+                meta: formatCurrency(priceRule.price),
+              }),
+            );
+            return (
+              <div
+                key={service.id}
+                className="rounded-[14px] border border-[#eee8ff] bg-[#fbfaff] p-3"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-[13px] font-extrabold">
+                      {service.name}
+                    </p>
+                    <p className="mt-1 text-[11px] font-semibold text-[#6b7280]">
+                      {rule
+                        ? `${rule.label}${rule.condition ? ` • ${rule.condition}` : ""}`
+                        : getPricingHint(service)}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="text-[12px] font-extrabold text-[#6100e8]">
+                      {rule ? formatCurrency(rule.price) : "-"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChange(
+                          selectedServices.filter(
+                            (item) => item.serviceId !== service.id,
+                          ),
+                        )
+                      }
+                      className="grid h-7 w-7 place-items-center rounded-full bg-white text-[#ff3347]"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                </div>
+                {service.pricingType === "by_coat" && (
+                  <div className="mt-3">
+                    <AppDropdown
+                      value={selected.selectedRuleIndex}
+                      options={coatOptions}
+                      placeholder="Pilih tipe bulu"
+                      onChange={(selectedRuleIndex) =>
+                        onChange(
+                          selectedServices.map((item) =>
+                            item.serviceId === service.id
+                              ? { ...item, selectedRuleIndex }
+                              : item,
+                          ),
+                        )
+                      }
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
     </div>
   );
 }
@@ -335,12 +542,6 @@ function EditBookingModal({
   const groomingServicesQuery = useGroomingServices({ status: "active" });
   const groomingServices = groomingServicesQuery.data ?? [];
   const groomersQuery = useGroomers();
-  const serviceOptions: DropdownOption[] = groomingServices.map((service) => ({
-    value: service.id,
-    label: service.name,
-    description: `${service.shortDescription} • mulai ${formatCurrency(service.startingPrice)}`,
-    meta: service.durationMinutes ? `${service.durationMinutes}m` : undefined,
-  }));
   const groomerOptions: DropdownOption[] = (groomersQuery.data ?? []).map(
     (g) => ({
       value: g.nama_groomer,
@@ -352,19 +553,31 @@ function EditBookingModal({
   const bookingTime = booking.bookingAt
     ? new Date(booking.bookingAt).toTimeString().slice(0, 5)
     : "";
-  const initialServiceId = booking.serviceSnapshot?.serviceId ?? "";
+  const initialServices =
+    booking.services?.length > 0
+      ? booking.services
+      : booking.serviceSnapshot
+        ? [booking.serviceSnapshot]
+        : [];
+  const [selectedServices, setSelectedServices] = useState<
+    SelectedBookingService[]
+  >(
+    initialServices.map((service) => ({
+      serviceId: service.serviceId ?? "",
+      selectedRuleIndex:
+        service.selectedRuleIndex !== undefined
+          ? String(service.selectedRuleIndex)
+          : "",
+    })),
+  );
   const [form, setForm] = useState({
     petName: booking.petName,
     petType: booking.petType,
     ownerName: booking.ownerName,
     ownerPhone: booking.ownerPhone,
-    serviceId: initialServiceId,
-    service: booking.service,
-    petWeightKg: booking.serviceSnapshot?.petWeightKg ?? ("" as number | ""),
-    selectedRuleIndex:
-      booking.serviceSnapshot?.selectedRuleIndex !== undefined
-        ? String(booking.serviceSnapshot.selectedRuleIndex)
-        : "",
+    petWeightKg:
+      initialServices.find((service) => service.petWeightKg !== undefined)
+        ?.petWeightKg ?? ("" as number | ""),
     groomer: booking.groomer,
     date: bookingDate,
     time: bookingTime,
@@ -373,27 +586,18 @@ function EditBookingModal({
   const update = (field: keyof typeof form, value: string) =>
     setForm((current) => ({ ...current, [field]: value }));
 
-  const selectedServiceId =
-    form.serviceId ||
-    groomingServices.find((service) => service.name === form.service)?.id ||
-    "";
-  const selectedService = groomingServices.find(
-    (service) =>
-      service.id === selectedServiceId || service.name === form.service,
-  );
-  const selectedRule = getPricingRule(
-    selectedService,
+  const selectedServiceItems = getSelectedServiceItems(
+    selectedServices,
+    groomingServices,
     form.petWeightKg,
-    form.selectedRuleIndex,
   );
-  const coatOptions: DropdownOption[] = (selectedService?.prices ?? []).map(
-    (rule, index) => ({
-      value: String(index),
-      label: rule.label,
-      description: rule.condition || selectedService?.shortDescription,
-      meta: formatCurrency(rule.price),
-    }),
+  const needsWeight = selectedServiceItems.some(
+    (item) => item.service.pricingType === "by_size",
   );
+  const canSubmitServices =
+    selectedServiceItems.length > 0 &&
+    selectedServiceItems.length === selectedServices.length &&
+    selectedServiceItems.every((item) => item.rule);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -402,13 +606,11 @@ function EditBookingModal({
       petType: form.petType,
       ownerName: form.ownerName,
       ownerPhone: form.ownerPhone,
-      serviceId: selectedServiceId,
-      service: selectedService?.name ?? form.service,
+      services: buildBookingServicesPayload(
+        selectedServiceItems,
+        form.petWeightKg,
+      ),
       petWeightKg: form.petWeightKg === "" ? undefined : form.petWeightKg,
-      selectedPriceRuleIndex: form.selectedRuleIndex
-        ? Number(form.selectedRuleIndex)
-        : undefined,
-      selectedPriceRuleLabel: selectedRule?.label,
       groomer: form.groomer,
       bookingAt: new Date(`${form.date}T${form.time}:00`).toISOString(),
       notes: form.notes,
@@ -479,40 +681,18 @@ function EditBookingModal({
                 placeholder="0812-xxxx-xxxx"
               />
             </label>
-            <label className="block text-[13px] font-extrabold">
+            <div className="block text-[13px] font-extrabold md:col-span-2">
               Layanan <span className="text-red-500">*</span>
               <div className="mt-2">
-                <AppDropdown
-                  value={selectedServiceId}
-                  options={serviceOptions}
-                  placeholder={
-                    groomingServicesQuery.isLoading
-                      ? "Memuat layanan..."
-                      : "Pilih Layanan"
-                  }
-                  disabled={groomingServicesQuery.isLoading}
-                  onChange={(serviceId) => {
-                    const service = groomingServices.find(
-                      (item) => item.id === serviceId,
-                    );
-                    setForm((current) => ({
-                      ...current,
-                      serviceId,
-                      service: service?.name ?? current.service,
-                      petWeightKg: "",
-                      selectedRuleIndex: "",
-                    }));
-                  }}
+                <MultiServicePicker
+                  services={groomingServices}
+                  selectedServices={selectedServices}
+                  isLoading={groomingServicesQuery.isLoading}
+                  petWeightKg={form.petWeightKg}
+                  onChange={setSelectedServices}
                 />
               </div>
-              <input
-                required
-                tabIndex={-1}
-                value={form.service}
-                onChange={() => undefined}
-                className="sr-only"
-              />
-            </label>
+            </div>
             <label className="block text-[13px] font-extrabold">
               Groomer <span className="text-red-500">*</span>
               <div className="mt-2">
@@ -531,7 +711,7 @@ function EditBookingModal({
                 className="sr-only"
               />
             </label>
-            {selectedService?.pricingType === "by_size" && (
+            {needsWeight && (
               <label className="block text-[13px] font-extrabold">
                 Berat Hewan (kg) <span className="text-red-500">*</span>
                 <NumberInput
@@ -543,28 +723,6 @@ function EditBookingModal({
                   }
                   className="mt-2 h-11 w-full rounded-full border border-[#dde2ec] px-4 text-[13px] font-medium outline-none focus:border-[#6a2cff]"
                   placeholder="Contoh: 4,5"
-                />
-              </label>
-            )}
-            {selectedService?.pricingType === "by_coat" && (
-              <label className="block text-[13px] font-extrabold">
-                Tipe Bulu <span className="text-red-500">*</span>
-                <div className="mt-2">
-                  <AppDropdown
-                    value={form.selectedRuleIndex}
-                    options={coatOptions}
-                    placeholder="Pilih tipe bulu"
-                    onChange={(selectedRuleIndex) =>
-                      update("selectedRuleIndex", selectedRuleIndex)
-                    }
-                  />
-                </div>
-                <input
-                  required
-                  tabIndex={-1}
-                  value={form.selectedRuleIndex}
-                  onChange={() => undefined}
-                  className="sr-only"
                 />
               </label>
             )}
@@ -589,8 +747,7 @@ function EditBookingModal({
               />
             </label>
             <PricingPreview
-              service={selectedService}
-              rule={selectedRule}
+              items={selectedServiceItems}
               petWeightKg={form.petWeightKg}
             />
             <label className="block text-[13px] font-extrabold md:col-span-2">
@@ -612,7 +769,7 @@ function EditBookingModal({
             Batal
           </button>
           <button
-            disabled={updateBooking.isPending || !selectedRule}
+            disabled={updateBooking.isPending || !canSubmitServices}
             className="h-10 flex-1 rounded-full bg-[linear-gradient(135deg,#7A13F8,#6100E8)] px-7 text-[13px] font-extrabold text-white disabled:opacity-60 sm:flex-none"
           >
             {updateBooking.isPending ? "Menyimpan..." : "Simpan Perubahan"}
@@ -639,12 +796,6 @@ function BookingModal({ onClose }: { onClose: () => void }) {
   const groomingServicesQuery = useGroomingServices({ status: "active" });
   const groomingServices = groomingServicesQuery.data ?? [];
   const groomersQuery = useGroomers();
-  const serviceOptions: DropdownOption[] = groomingServices.map((service) => ({
-    value: service.id,
-    label: service.name,
-    description: `${service.shortDescription} • mulai ${formatCurrency(service.startingPrice)}`,
-    meta: service.durationMinutes ? `${service.durationMinutes}m` : undefined,
-  }));
   const groomerOptions: DropdownOption[] = (groomersQuery.data ?? []).map(
     (g) => ({
       value: g.nama_groomer,
@@ -659,10 +810,7 @@ function BookingModal({ onClose }: { onClose: () => void }) {
     petType: "",
     ownerName: "",
     ownerPhone: "",
-    serviceId: "",
-    service: "",
     petWeightKg: "" as number | "",
-    selectedRuleIndex: "",
     groomer: "",
     date: todayInputDate(),
     time: "",
@@ -670,23 +818,21 @@ function BookingModal({ onClose }: { onClose: () => void }) {
   });
   const update = (field: keyof typeof form, value: string) =>
     setForm((current) => ({ ...current, [field]: value }));
-
-  const selectedService = groomingServices.find(
-    (service) => service.id === form.serviceId,
-  );
-  const selectedRule = getPricingRule(
-    selectedService,
+  const [selectedServices, setSelectedServices] = useState<
+    SelectedBookingService[]
+  >([]);
+  const selectedServiceItems = getSelectedServiceItems(
+    selectedServices,
+    groomingServices,
     form.petWeightKg,
-    form.selectedRuleIndex,
   );
-  const coatOptions: DropdownOption[] = (selectedService?.prices ?? []).map(
-    (rule, index) => ({
-      value: String(index),
-      label: rule.label,
-      description: rule.condition || selectedService?.shortDescription,
-      meta: formatCurrency(rule.price),
-    }),
+  const needsWeight = selectedServiceItems.some(
+    (item) => item.service.pricingType === "by_size",
   );
+  const canSubmitServices =
+    selectedServiceItems.length > 0 &&
+    selectedServiceItems.length === selectedServices.length &&
+    selectedServiceItems.every((item) => item.rule);
 
   function selectCustomerPet(pet: CustomerPet) {
     setSelectedCustomerPetLabel(
@@ -714,13 +860,11 @@ function BookingModal({ onClose }: { onClose: () => void }) {
       petType: form.petType,
       ownerName: form.ownerName,
       ownerPhone: form.ownerPhone,
-      serviceId: form.serviceId,
-      service: selectedService?.name ?? form.service,
+      services: buildBookingServicesPayload(
+        selectedServiceItems,
+        form.petWeightKg,
+      ),
       petWeightKg: form.petWeightKg === "" ? undefined : form.petWeightKg,
-      selectedPriceRuleIndex: form.selectedRuleIndex
-        ? Number(form.selectedRuleIndex)
-        : undefined,
-      selectedPriceRuleLabel: selectedRule?.label,
       groomer: form.groomer,
       bookingAt: new Date(`${form.date}T${form.time}:00`).toISOString(),
       notes: form.notes,
@@ -818,40 +962,18 @@ function BookingModal({ onClose }: { onClose: () => void }) {
                 placeholder="0812-xxxx-xxxx"
               />
             </label>
-            <label className="block text-[13px] font-extrabold">
+            <div className="block text-[13px] font-extrabold md:col-span-2">
               Layanan <span className="text-red-500">*</span>
               <div className="mt-2">
-                <AppDropdown
-                  value={form.serviceId}
-                  options={serviceOptions}
-                  placeholder={
-                    groomingServicesQuery.isLoading
-                      ? "Memuat layanan..."
-                      : "Pilih Layanan"
-                  }
-                  disabled={groomingServicesQuery.isLoading}
-                  onChange={(serviceId) => {
-                    const service = groomingServices.find(
-                      (item) => item.id === serviceId,
-                    );
-                    setForm((current) => ({
-                      ...current,
-                      serviceId,
-                      service: service?.name ?? "",
-                      petWeightKg: "",
-                      selectedRuleIndex: "",
-                    }));
-                  }}
+                <MultiServicePicker
+                  services={groomingServices}
+                  selectedServices={selectedServices}
+                  isLoading={groomingServicesQuery.isLoading}
+                  petWeightKg={form.petWeightKg}
+                  onChange={setSelectedServices}
                 />
               </div>
-              <input
-                required
-                tabIndex={-1}
-                value={form.service}
-                onChange={() => undefined}
-                className="sr-only"
-              />
-            </label>
+            </div>
             <label className="block text-[13px] font-extrabold">
               Groomer <span className="text-red-500">*</span>
               <div className="mt-2">
@@ -870,7 +992,7 @@ function BookingModal({ onClose }: { onClose: () => void }) {
                 className="sr-only"
               />
             </label>
-            {selectedService?.pricingType === "by_size" && (
+            {needsWeight && (
               <label className="block text-[13px] font-extrabold">
                 Berat Hewan (kg) <span className="text-red-500">*</span>
                 <NumberInput
@@ -882,28 +1004,6 @@ function BookingModal({ onClose }: { onClose: () => void }) {
                   }
                   className="mt-2 h-11 w-full rounded-full border border-[#dde2ec] px-4 text-[13px] font-medium outline-none focus:border-[#6a2cff]"
                   placeholder="Contoh: 4,5"
-                />
-              </label>
-            )}
-            {selectedService?.pricingType === "by_coat" && (
-              <label className="block text-[13px] font-extrabold">
-                Tipe Bulu <span className="text-red-500">*</span>
-                <div className="mt-2">
-                  <AppDropdown
-                    value={form.selectedRuleIndex}
-                    options={coatOptions}
-                    placeholder="Pilih tipe bulu"
-                    onChange={(selectedRuleIndex) =>
-                      update("selectedRuleIndex", selectedRuleIndex)
-                    }
-                  />
-                </div>
-                <input
-                  required
-                  tabIndex={-1}
-                  value={form.selectedRuleIndex}
-                  onChange={() => undefined}
-                  className="sr-only"
                 />
               </label>
             )}
@@ -928,8 +1028,7 @@ function BookingModal({ onClose }: { onClose: () => void }) {
               />
             </label>
             <PricingPreview
-              service={selectedService}
-              rule={selectedRule}
+              items={selectedServiceItems}
               petWeightKg={form.petWeightKg}
             />
             <label className="block text-[13px] font-extrabold md:col-span-2">
@@ -952,7 +1051,7 @@ function BookingModal({ onClose }: { onClose: () => void }) {
             Batal
           </button>
           <button
-            disabled={createBooking.isPending || !selectedRule}
+            disabled={createBooking.isPending || !canSubmitServices}
             className="h-10 rounded-full bg-[linear-gradient(135deg,#7A13F8,#6100E8)] px-7 text-[13px] font-extrabold text-white disabled:opacity-60"
           >
             {createBooking.isPending ? "Menyimpan..." : "Simpan Booking"}
@@ -1103,9 +1202,14 @@ export function BookingPage() {
     return () => document.removeEventListener("click", handler);
   }, [openActionId]);
 
+  const updateBooking = useUpdateBooking();
   const updateStatus = useUpdateBookingStatus();
   const todayDate = todayInputDate();
-  const todayLabel = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date());
+  const todayLabel = new Intl.DateTimeFormat("id-ID", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(new Date());
   const status = selectedTab === "Semua" ? undefined : selectedTab;
   const bookingsQuery = useBookings({ status, search: search || undefined });
   const summaryQuery = useBookingSummary(todayDate);
@@ -1133,6 +1237,10 @@ export function BookingPage() {
     [bookings, selectedBooking],
   );
   const nextStatus = detail ? getNextStatus(detail.status) : null;
+  const nextDeliveryStatus =
+    detail?.deliveryMode === "pickup"
+      ? getNextDeliveryStatus(detail.deliveryStatus)
+      : null;
 
   async function moveToNextStatus(booking: Booking, next: BookingStatus) {
     await updateStatus.mutateAsync({ id: booking.id, status: next });
@@ -1144,6 +1252,17 @@ export function BookingPage() {
     if (selectedBooking?.id === booking.id) {
       setSelectedBooking({ ...booking, status: "Dibatalkan" });
     }
+  }
+
+  async function moveToNextDeliveryStatus(
+    booking: Booking,
+    next: BookingDeliveryStatus,
+  ) {
+    const updated = await updateBooking.mutateAsync({
+      id: booking.id,
+      payload: { deliveryStatus: next },
+    });
+    setSelectedBooking(updated);
   }
 
   const summaryCards = [
@@ -1195,12 +1314,7 @@ export function BookingPage() {
           </p>
         </div>
         <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:gap-3 md:w-auto md:justify-end">
-          <button type="button" className="relative grid h-10 w-10 shrink-0 place-items-center rounded-full border border-[#dde2ec] bg-white text-[#111827] shadow-sm">
-            <Bell size={18} />
-            <span className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-[#ff3347] text-[10px] font-extrabold text-white">
-              3
-            </span>
-          </button>
+          <NotificationBell />
           <div className="flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-[8px] border border-[#dfe4ef] bg-white px-3 text-[13px] font-semibold text-[#19213d] shadow-sm sm:flex-initial sm:px-4">
             <CalendarDays size={16} className="shrink-0 text-[#4f5875]" />
             <span className="truncate">{todayLabel}</span>
@@ -1220,448 +1334,502 @@ export function BookingPage() {
         className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-5 lg:p-6 2xl:p-8"
       >
         <div className="admin-page-inner">
-        <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(230px,1fr))] gap-4">
-          {summaryCards.map((item) => {
-            const Icon = item.icon;
-            return (
-              <section
-                key={item.title}
-                className="rounded-[22px] border border-[#e1e5ee] bg-white p-5 shadow-[0_16px_40px_rgba(18,24,48,0.04)]"
-              >
-                <div className="flex items-start gap-4">
-                  <div
-                    className={`grid h-11 w-11 shrink-0 place-items-center rounded-full ${item.tone}`}
-                  >
-                    <Icon size={21} />
-                  </div>
-                  <div>
-                    <p className="text-[13px] font-semibold text-[#6b7280]">
-                      {item.title}
-                    </p>
-                    <p className="mt-1 text-[23px] font-extrabold tracking-[-0.04em]">
-                      {item.value}
-                    </p>
-                    <p
-                      className={`mt-2 text-[12px] font-bold ${item.noteTone}`}
-                    >
-                      {item.note}
-                    </p>
-                  </div>
-                </div>
-              </section>
-            );
-          })}
-        </div>
-        <div className="mt-5 grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(280px,34%)] 2xl:grid-cols-[minmax(0,1fr)_330px]">
-          <section className="flex min-h-[620px] min-w-0 flex-col overflow-hidden rounded-[22px] border border-[#e1e5ee] bg-white p-4 shadow-[0_16px_40px_rgba(18,24,48,0.04)] sm:p-5">
-            <div className="flex min-w-0 flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-              <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-full bg-[#eef1f6] p-1.5 [-webkit-overflow-scrolling:touch]">
-                <div className="flex w-max min-w-0 flex-nowrap gap-1.5">
-                  {tabs.map((tab) => (
-                    <button
-                      key={tab}
-                      onClick={() => {
-                        setSelectedTab(tab);
-                        setPage(1);
-                      }}
-                      className={`shrink-0 whitespace-nowrap rounded-full px-3.5 py-2 text-[11px] font-extrabold 2xl:px-4 2xl:text-[12px] ${selectedTab === tab ? "bg-[linear-gradient(135deg,#7A13F8,#6100E8)] text-white shadow-lg shadow-purple-200" : "text-[#6b7280]"}`}
-                    >
-                      {tab}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <label className="flex h-9 w-full shrink-0 items-center gap-2 rounded-full border border-[#dde2ec] bg-white px-4 text-[#8a91a1] xl:w-[260px] 2xl:w-[310px]">
-                <Search size={15} />
-                <input
-                  value={search}
-                  onChange={(event) => {
-                    setSearch(event.target.value);
-                    setPage(1);
-                  }}
-                  className="min-w-0 flex-1 bg-transparent text-[12px] font-medium outline-none placeholder:text-[#8a91a1]"
-                  placeholder="Cari booking, nama hewan..."
-                />
-              </label>
-            </div>
-            <div className="admin-table-x -mx-1 mt-4 flex-1 min-h-0 px-1 sm:mx-0 sm:px-0">
-              <table className="min-w-[1120px] w-full border-separate border-spacing-0 text-left">
-                <thead>
-                  <tr className="bg-[#f7f8fb] text-[12px] font-bold text-[#6b7280]">
-                    {[
-                      "No",
-                      "Waktu",
-                      "Hewan",
-                      "Owner",
-                      "Layanan",
-                      "Groomer",
-                      "Status",
-                      "Pembayaran",
-                      "Aksi",
-                    ].map((head, index) => (
-                      <th
-                        key={head}
-                        className={`px-4 py-4 ${index === 0 ? "rounded-l-full" : ""} ${index === 8 ? "rounded-r-full text-right" : ""}`}
-                      >
-                        {head}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {pagedBookings.map((booking, index) => (
-                    <tr
-                      key={booking.id}
-                      onClick={() => setSelectedBooking(booking)}
-                      className="group cursor-pointer"
-                    >
-                      <td
-                        className={`border-b border-[#edf0f5] px-4 py-4 text-[13px] font-semibold transition group-hover:bg-[#faf8ff] ${detail?.id === booking.id ? "bg-[#faf8ff]" : ""} rounded-l-[22px]`}
-                      >
-                        {(page - 1) * Number(perPage) + index + 1}
-                      </td>
-                      <td
-                        className={`border-b border-[#edf0f5] px-4 py-4 text-[13px] font-extrabold transition group-hover:bg-[#faf8ff] ${detail?.id === booking.id ? "bg-[#faf8ff]" : ""}`}
-                      >
-                        {formatTime(booking.bookingAt)}
-                      </td>
-                      <td
-                        className={`border-b border-[#edf0f5] px-4 py-4 transition group-hover:bg-[#faf8ff] ${detail?.id === booking.id ? "bg-[#faf8ff]" : ""}`}
-                      >
-                        <div className="flex items-center gap-3">
-                          <div className="grid h-9 w-9 place-items-center rounded-full bg-[#f1f0ff] text-[15px]">
-                            🐾
-                          </div>
-                          <div>
-                            <p className="text-[13px] font-extrabold">
-                              {booking.petName}
-                            </p>
-                            <p className="text-[12px] font-medium text-[#6b7280]">
-                              {booking.petType}
-                            </p>
-                          </div>
-                        </div>
-                      </td>
-                      <td
-                        className={`border-b border-[#edf0f5] px-4 py-4 transition group-hover:bg-[#faf8ff] ${detail?.id === booking.id ? "bg-[#faf8ff]" : ""}`}
-                      >
-                        <p className="text-[13px] font-semibold">
-                          {booking.ownerName}
-                        </p>
-                        <p className="text-[12px] font-medium text-[#6b7280]">
-                          {booking.ownerPhone}
-                        </p>
-                      </td>
-                      <td
-                        className={`border-b border-[#edf0f5] px-4 py-4 text-[13px] font-semibold transition group-hover:bg-[#faf8ff] ${detail?.id === booking.id ? "bg-[#faf8ff]" : ""}`}
-                      >
-                        {booking.service}
-                      </td>
-                      <td
-                        className={`border-b border-[#edf0f5] px-4 py-4 transition group-hover:bg-[#faf8ff] ${detail?.id === booking.id ? "bg-[#faf8ff]" : ""}`}
-                      >
-                        <div className="flex items-center gap-2">
-                          <span className="grid h-7 w-7 place-items-center rounded-full bg-[#6b35f4] text-[11px] font-extrabold text-white">
-                            {booking.groomer[0] ?? "G"}
-                          </span>
-                          <span className="text-[13px] font-semibold">
-                            {booking.groomer}
-                          </span>
-                        </div>
-                      </td>
-                      <td
-                        className={`border-b border-[#edf0f5] px-4 py-4 transition group-hover:bg-[#faf8ff] ${detail?.id === booking.id ? "bg-[#faf8ff]" : ""}`}
-                      >
-                        <StatusBadge booking={booking} />
-                      </td>
-                      <td
-                        className={`border-b border-[#edf0f5] px-4 py-4 transition group-hover:bg-[#faf8ff] ${detail?.id === booking.id ? "bg-[#faf8ff]" : ""}`}
-                      >
-                        <PaymentStatusBadge status={booking.paymentStatus} />
-                      </td>
-                      <td
-                        className={`border-b border-[#edf0f5] px-4 py-4 text-right transition group-hover:bg-[#faf8ff] ${detail?.id === booking.id ? "bg-[#faf8ff]" : ""} rounded-r-[22px]`}
-                      >
-                        <div className="relative inline-block">
-                          <button
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              setOpenActionId((current) =>
-                                current === booking.id ? null : booking.id,
-                              );
-                            }}
-                            className="rounded-full p-1 hover:bg-[#f1ecff]"
-                          >
-                            <EllipsisVertical size={18} />
-                          </button>
-                          {openActionId === booking.id && (
-                            <div
-                              onClick={(event) => event.stopPropagation()}
-                              className="absolute right-[calc(100%+10px)] top-1/2 z-50 w-44 -translate-y-1/2 rounded-[14px] border border-[#e1e5ee] bg-white p-2 text-left shadow-[0_18px_40px_rgba(18,24,48,0.18)]"
-                            >
-                              <button
-                                onClick={() => {
-                                  setEditBooking(booking);
-                                  setOpenActionId(null);
-                                }}
-                                className="block w-full rounded-[10px] px-3 py-2 text-left text-[12px] font-bold text-[#303852] transition hover:bg-[#efe9ff] hover:text-[#5b2eff]"
-                              >
-                                Edit Data Booking
-                              </button>
-                              <button
-                                disabled={!(booking.status === 'Selesai' && booking.paymentStatus === 'Lunas')}
-                                onClick={async () => {
-                                  setOpenActionId(null);
-                                  if (!(booking.status === 'Selesai' && booking.paymentStatus === 'Lunas')) return;
-                                  try {
-                                    const res = await api.get(`/bookings/${booking.id}`);
-                                    const data = res.data.data;
-                                    const cashier = useAuthStore.getState().user?.username ?? '';
-                                    await generateBookingInvoicePDF(data, cashier);
-                                  } catch (err) {
-                                    console.error('Failed to generate invoice', err);
-                                    alert('Gagal membuat nota. Coba lagi.');
-                                  }
-                                }}
-                                className="block w-full rounded-[10px] px-3 py-2 text-left text-[12px] font-bold text-[#303852] transition hover:bg-[#efe9ff] hover:text-[#5b2eff] disabled:cursor-not-allowed disabled:opacity-60"
-                              >
-                                Cetak Nota
-                              </button>
-                              {booking.status !== "Dibatalkan" &&
-                                booking.status !== "Selesai" &&
-                                booking.status === "Menunggu" && (
-                                  <>
-                                    <div className="my-1 h-px bg-[#f0f2f7]" />
-                                    <button
-                                      onClick={() => {
-                                        setOpenActionId(null);
-                                        cancelBooking(booking);
-                                      }}
-                                      className="block w-full rounded-[10px] px-3 py-2 text-left text-[12px] font-bold text-[#ff3b35] transition hover:bg-[#fff1f0]"
-                                    >
-                                      Batalkan Booking
-                                    </button>
-                                  </>
-                                )}
-                            </div>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {bookingsQuery.isLoading && (
-                <p className="py-8 text-center text-[13px] font-semibold text-[#6b7280]">
-                  Memuat booking...
-                </p>
-              )}
-              {!bookingsQuery.isLoading && bookings.length === 0 && (
-                <p className="py-8 text-center text-[13px] font-semibold text-[#6b7280]">
-                  Belum ada data booking dari backend.
-                </p>
-              )}
-            </div>
-            <div className="mt-auto flex flex-col gap-3 pt-5 text-[13px] font-medium text-[#6b7280] sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-2">
-                <span>Tampilkan</span>
-                <div className="w-24">
-                  <AppDropdown
-                    value={perPage}
-                    options={(["10", "20", "50"] as const).map((v) => ({
-                      value: v,
-                      label: v,
-                    }))}
-                    placement="top"
-                    onChange={(v) => {
-                      setPerPage(v as typeof perPage);
-                      setPage(1);
-                    }}
-                  />
-                </div>
-                <span>per halaman</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <p>
-                  Menampilkan{" "}
-                  {bookings.length ? (page - 1) * Number(perPage) + 1 : 0} -{" "}
-                  {Math.min(page * Number(perPage), bookings.length)} dari{" "}
-                  {bookings.length} data
-                </p>
-                <button
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => p - 1)}
-                  className="grid h-8 w-8 place-items-center rounded-full border border-[#dde2ec] disabled:opacity-40"
+          <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(230px,1fr))] gap-4">
+            {summaryCards.map((item) => {
+              const Icon = item.icon;
+              return (
+                <section
+                  key={item.title}
+                  className="rounded-[22px] border border-[#e1e5ee] bg-white p-5 shadow-[0_16px_40px_rgba(18,24,48,0.04)]"
                 >
-                  ‹
-                </button>
-                {Array.from({ length: totalPages }, (_, i) => i + 1).map(
-                  (p) => (
-                    <button
-                      key={p}
-                      onClick={() => setPage(p)}
-                      className={`grid h-8 w-8 place-items-center rounded-full ${p === page ? "bg-[#6100e8] font-bold text-white" : "border border-[#dde2ec]"}`}
+                  <div className="flex items-start gap-4">
+                    <div
+                      className={`grid h-11 w-11 shrink-0 place-items-center rounded-full ${item.tone}`}
                     >
-                      {p}
-                    </button>
-                  ),
-                )}
-                <button
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((p) => p + 1)}
-                  className="grid h-8 w-8 place-items-center rounded-full border border-[#dde2ec] disabled:opacity-40"
-                >
-                  ›
-                </button>
-              </div>
-            </div>
-          </section>
-          <aside className="min-w-0 rounded-[22px] border border-[#e1e5ee] bg-white p-5 shadow-[0_16px_40px_rgba(18,24,48,0.04)]">
-            <div className="flex items-center justify-between">
-              <h3 className="text-[16px] font-extrabold">Detail Booking</h3>
-              {detail && (
-                <button onClick={() => setSelectedBooking(null)}>
-                  <X size={17} />
-                </button>
-              )}
-            </div>
-            {!detail ? (
-              <div className="mt-12 rounded-[18px] border border-dashed border-[#d9deea] bg-[#fafbff] p-6 text-center">
-                <div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-[#f1ecff] text-xl">
-                  🐾
-                </div>
-                <p className="mt-4 text-[13px] font-bold text-[#111827]">
-                  Pilih booking dulu
-                </p>
-                <p className="mt-1 text-[12px] font-medium text-[#6b7280]">
-                  Klik salah satu data booking di tabel untuk melihat detailnya.
-                </p>
-              </div>
-            ) : (
-              <div className="mt-5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <div className="grid h-14 w-14 place-items-center rounded-full bg-[#f1f0ff] text-xl">
-                      🐾
+                      <Icon size={21} />
                     </div>
                     <div>
-                      <p className="text-[17px] font-extrabold">
-                        {detail.petName}
+                      <p className="text-[13px] font-semibold text-[#6b7280]">
+                        {item.title}
                       </p>
-                      <p className="text-[12px] font-semibold text-[#6b7280]">
-                        {detail.petType}
+                      <p className="mt-1 text-[23px] font-extrabold tracking-[-0.04em]">
+                        {item.value}
+                      </p>
+                      <p
+                        className={`mt-2 text-[12px] font-bold ${item.noteTone}`}
+                      >
+                        {item.note}
                       </p>
                     </div>
                   </div>
-                </div>
-                <div className="mt-4 flex items-center gap-2">
-                  <StatusBadge booking={detail} />
-                  <PaymentStatusBadge status={detail.paymentStatus} />
-                </div>
-                <div className="mt-6 space-y-4">
-                  <div>
-                    <p className="text-[12px] font-bold text-[#6b7280]">
-                      Waktu Booking
-                    </p>
-                    <p className="text-[13px] font-extrabold">
-                      {formatDateTime(detail.bookingAt)}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-[12px] font-bold text-[#6b7280]">
-                      Layanan
-                    </p>
-                    <p className="text-[13px] font-extrabold">
-                      {detail.service}
-                    </p>
-                    {detail.serviceSnapshot && (
-                      <p className="mt-1 text-[11px] font-bold text-[#6b7280]">
-                        {detail.serviceSnapshot.selectedRuleLabel}
-                        {detail.serviceSnapshot.selectedRuleCondition
-                          ? ` • ${detail.serviceSnapshot.selectedRuleCondition}`
-                          : ""}
-                        {detail.serviceSnapshot.petWeightKg !== undefined
-                          ? ` • ${detail.serviceSnapshot.petWeightKg} kg`
-                          : ""}
-                      </p>
-                    )}
-                    <p className="mt-1 text-[12px] font-extrabold text-[#6100e8]">
-                      {formatCurrency(detail.price)}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-[12px] font-bold text-[#6b7280]">
-                      Groomer
-                    </p>
-                    <p className="text-[13px] font-extrabold">
-                      {detail.groomer}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-[12px] font-bold text-[#6b7280]">
-                      Estimasi Selesai
-                    </p>
-                    <p className="text-[13px] font-extrabold">
-                      {formatDateTime(detail.estimatedEndAt)}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-[12px] font-bold text-[#6b7280]">
-                      Catatan
-                    </p>
-                    <p className="text-[13px] font-extrabold leading-snug">
-                      {detail.notes || "-"}
-                    </p>
-                  </div>
-                </div>
-                <div className="mt-7">
-                  <h4 className="text-[14px] font-extrabold">
-                    Status Progress
-                  </h4>
-                  <div className="mt-4 space-y-3">
-                    {statusFlow.map((step) => (
-                      <div
-                        key={step}
-                        className="grid grid-cols-[18px_1fr_auto] items-center gap-2 text-[13px]"
+                </section>
+              );
+            })}
+          </div>
+          <div className="mt-5 grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(280px,34%)] 2xl:grid-cols-[minmax(0,1fr)_330px]">
+            <section className="flex min-h-[620px] min-w-0 flex-col overflow-hidden rounded-[22px] border border-[#e1e5ee] bg-white p-4 shadow-[0_16px_40px_rgba(18,24,48,0.04)] sm:p-5">
+              <div className="flex min-w-0 flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+                <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-full bg-[#eef1f6] p-1.5 [-webkit-overflow-scrolling:touch]">
+                  <div className="flex w-max min-w-0 flex-nowrap gap-1.5">
+                    {tabs.map((tab) => (
+                      <button
+                        key={tab}
+                        onClick={() => {
+                          setSelectedTab(tab);
+                          setPage(1);
+                        }}
+                        className={`shrink-0 whitespace-nowrap rounded-full px-3.5 py-2 text-[11px] font-extrabold 2xl:px-4 2xl:text-[12px] ${selectedTab === tab ? "bg-[linear-gradient(135deg,#7A13F8,#6100E8)] text-white shadow-lg shadow-purple-200" : "text-[#6b7280]"}`}
                       >
-                        <span
-                          className={`h-3.5 w-3.5 rounded-full border ${step === detail.status ? "border-[#6100e8] bg-[#6100e8]" : "border-[#cfd6e3]"}`}
-                        />
-                        <span
-                          className={`font-bold ${step === detail.status ? "text-[#111827]" : "text-[#8a91a1]"}`}
-                        >
-                          {step}
-                        </span>
-                        <span className="text-[12px] font-semibold text-[#8a91a1]"></span>
-                      </div>
+                        {tab}
+                      </button>
                     ))}
                   </div>
                 </div>
-                <div className="mt-8 grid grid-cols-2 gap-3">
-                  <button
-                    disabled={!nextStatus || updateStatus.isPending}
-                    onClick={() =>
-                      nextStatus &&
-                      setConfirmStatus({ booking: detail, next: nextStatus })
-                    }
-                    className="h-10 rounded-full border border-[#6100e8] text-[13px] font-extrabold text-[#6100e8] disabled:cursor-not-allowed disabled:border-[#d7dce8] disabled:text-[#9aa3b5] cursor-pointer"
-                  >
-                    {nextStatus ? `Ubah ke ${nextStatus}` : "Status Final"}
-                  </button>
-                  <button
-                    disabled={detail.paymentStatus === 'Lunas'}
-                    onClick={() => {
-                      if (detail.paymentStatus !== 'Lunas') setPaymentBooking(detail);
+                <label className="flex h-9 w-full shrink-0 items-center gap-2 rounded-full border border-[#dde2ec] bg-white px-4 text-[#8a91a1] xl:w-[260px] 2xl:w-[310px]">
+                  <Search size={15} />
+                  <input
+                    value={search}
+                    onChange={(event) => {
+                      setSearch(event.target.value);
+                      setPage(1);
                     }}
-                    className="h-10 rounded-full bg-[linear-gradient(135deg,#7A13F8,#6100E8)] text-[13px] font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-60"
+                    className="min-w-0 flex-1 bg-transparent text-[12px] font-medium outline-none placeholder:text-[#8a91a1]"
+                    placeholder="Cari booking, nama hewan..."
+                  />
+                </label>
+              </div>
+              <div className="admin-table-x -mx-1 mt-4 flex-1 min-h-0 px-1 sm:mx-0 sm:px-0">
+                <table className="min-w-[1120px] w-full border-separate border-spacing-0 text-left">
+                  <thead>
+                    <tr className="bg-[#f7f8fb] text-[12px] font-bold text-[#6b7280]">
+                      {[
+                        "No",
+                        "Waktu",
+                        "Hewan",
+                        "Owner",
+                        "Layanan",
+                        "Groomer",
+                        "Status",
+                        "Pembayaran",
+                        "Aksi",
+                      ].map((head, index) => (
+                        <th
+                          key={head}
+                          className={`px-4 py-4 ${index === 0 ? "rounded-l-full" : ""} ${index === 8 ? "rounded-r-full text-right" : ""}`}
+                        >
+                          {head}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pagedBookings.map((booking, index) => (
+                      <tr
+                        key={booking.id}
+                        onClick={() => setSelectedBooking(booking)}
+                        className="group cursor-pointer"
+                      >
+                        <td
+                          className={`border-b border-[#edf0f5] px-4 py-4 text-[13px] font-semibold transition group-hover:bg-[#faf8ff] ${detail?.id === booking.id ? "bg-[#faf8ff]" : ""} rounded-l-[22px]`}
+                        >
+                          {(page - 1) * Number(perPage) + index + 1}
+                        </td>
+                        <td
+                          className={`border-b border-[#edf0f5] px-4 py-4 text-[13px] font-extrabold transition group-hover:bg-[#faf8ff] ${detail?.id === booking.id ? "bg-[#faf8ff]" : ""}`}
+                        >
+                          {formatTime(booking.bookingAt)}
+                        </td>
+                        <td
+                          className={`border-b border-[#edf0f5] px-4 py-4 transition group-hover:bg-[#faf8ff] ${detail?.id === booking.id ? "bg-[#faf8ff]" : ""}`}
+                        >
+                          <div className="flex items-center gap-3">
+                            <div className="grid h-9 w-9 place-items-center rounded-full bg-[#f1f0ff] text-[15px]">
+                              🐾
+                            </div>
+                            <div>
+                              <p className="text-[13px] font-extrabold">
+                                {booking.petName}
+                              </p>
+                              <p className="text-[12px] font-medium text-[#6b7280]">
+                                {booking.petType}
+                              </p>
+                            </div>
+                          </div>
+                        </td>
+                        <td
+                          className={`border-b border-[#edf0f5] px-4 py-4 transition group-hover:bg-[#faf8ff] ${detail?.id === booking.id ? "bg-[#faf8ff]" : ""}`}
+                        >
+                          <p className="text-[13px] font-semibold">
+                            {booking.ownerName}
+                          </p>
+                          <p className="text-[12px] font-medium text-[#6b7280]">
+                            {booking.ownerPhone}
+                          </p>
+                        </td>
+                        <td
+                          className={`border-b border-[#edf0f5] px-4 py-4 text-[13px] font-semibold transition group-hover:bg-[#faf8ff] ${detail?.id === booking.id ? "bg-[#faf8ff]" : ""}`}
+                        >
+                          {booking.service}
+                        </td>
+                        <td
+                          className={`border-b border-[#edf0f5] px-4 py-4 transition group-hover:bg-[#faf8ff] ${detail?.id === booking.id ? "bg-[#faf8ff]" : ""}`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="grid h-7 w-7 place-items-center rounded-full bg-[#6b35f4] text-[11px] font-extrabold text-white">
+                              {booking.groomer[0] ?? "G"}
+                            </span>
+                            <span className="text-[13px] font-semibold">
+                              {booking.groomer}
+                            </span>
+                          </div>
+                        </td>
+                        <td
+                          className={`border-b border-[#edf0f5] px-4 py-4 transition group-hover:bg-[#faf8ff] ${detail?.id === booking.id ? "bg-[#faf8ff]" : ""}`}
+                        >
+                          <StatusBadge booking={booking} />
+                        </td>
+                        <td
+                          className={`border-b border-[#edf0f5] px-4 py-4 transition group-hover:bg-[#faf8ff] ${detail?.id === booking.id ? "bg-[#faf8ff]" : ""}`}
+                        >
+                          <PaymentStatusBadge status={booking.paymentStatus} />
+                        </td>
+                        <td
+                          className={`border-b border-[#edf0f5] px-4 py-4 text-right transition group-hover:bg-[#faf8ff] ${detail?.id === booking.id ? "bg-[#faf8ff]" : ""} rounded-r-[22px]`}
+                        >
+                          <div className="relative inline-block">
+                            <button
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setOpenActionId((current) =>
+                                  current === booking.id ? null : booking.id,
+                                );
+                              }}
+                              className="rounded-full p-1 hover:bg-[#f1ecff]"
+                            >
+                              <EllipsisVertical size={18} />
+                            </button>
+                            {openActionId === booking.id && (
+                              <div
+                                onClick={(event) => event.stopPropagation()}
+                                className="absolute right-[calc(100%+10px)] top-1/2 z-50 w-44 -translate-y-1/2 rounded-[14px] border border-[#e1e5ee] bg-white p-2 text-left shadow-[0_18px_40px_rgba(18,24,48,0.18)]"
+                              >
+                                <button
+                                  onClick={() => {
+                                    setEditBooking(booking);
+                                    setOpenActionId(null);
+                                  }}
+                                  className="block w-full rounded-[10px] px-3 py-2 text-left text-[12px] font-bold text-[#303852] transition hover:bg-[#efe9ff] hover:text-[#5b2eff]"
+                                >
+                                  Edit Data Booking
+                                </button>
+                                <button
+                                  disabled={
+                                    !(
+                                      booking.status === "Selesai" &&
+                                      booking.paymentStatus === "Lunas"
+                                    )
+                                  }
+                                  onClick={async () => {
+                                    setOpenActionId(null);
+                                    if (
+                                      !(
+                                        booking.status === "Selesai" &&
+                                        booking.paymentStatus === "Lunas"
+                                      )
+                                    )
+                                      return;
+                                    try {
+                                      const res = await api.get(
+                                        `/bookings/${booking.id}`,
+                                      );
+                                      const data = res.data.data;
+                                      const cashier =
+                                        useAuthStore.getState().user
+                                          ?.username ?? "";
+                                      await generateBookingInvoicePDF(
+                                        data,
+                                        cashier,
+                                      );
+                                    } catch (err) {
+                                      console.error(
+                                        "Failed to generate invoice",
+                                        err,
+                                      );
+                                      alert("Gagal membuat nota. Coba lagi.");
+                                    }
+                                  }}
+                                  className="block w-full rounded-[10px] px-3 py-2 text-left text-[12px] font-bold text-[#303852] transition hover:bg-[#efe9ff] hover:text-[#5b2eff] disabled:cursor-not-allowed disabled:opacity-60"
+                                >
+                                  Cetak Nota
+                                </button>
+                                {booking.status !== "Dibatalkan" &&
+                                  booking.status !== "Selesai" &&
+                                  booking.status === "Menunggu" && (
+                                    <>
+                                      <div className="my-1 h-px bg-[#f0f2f7]" />
+                                      <button
+                                        onClick={() => {
+                                          setOpenActionId(null);
+                                          cancelBooking(booking);
+                                        }}
+                                        className="block w-full rounded-[10px] px-3 py-2 text-left text-[12px] font-bold text-[#ff3b35] transition hover:bg-[#fff1f0]"
+                                      >
+                                        Batalkan Booking
+                                      </button>
+                                    </>
+                                  )}
+                              </div>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {bookingsQuery.isLoading && (
+                  <p className="py-8 text-center text-[13px] font-semibold text-[#6b7280]">
+                    Memuat booking...
+                  </p>
+                )}
+                {!bookingsQuery.isLoading && bookings.length === 0 && (
+                  <p className="py-8 text-center text-[13px] font-semibold text-[#6b7280]">
+                    Belum ada data booking dari backend.
+                  </p>
+                )}
+              </div>
+              <div className="mt-auto flex flex-col gap-3 pt-5 text-[13px] font-medium text-[#6b7280] sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-2">
+                  <span>Tampilkan</span>
+                  <div className="w-24">
+                    <AppDropdown
+                      value={perPage}
+                      options={(["10", "20", "50"] as const).map((v) => ({
+                        value: v,
+                        label: v,
+                      }))}
+                      placement="top"
+                      onChange={(v) => {
+                        setPerPage(v as typeof perPage);
+                        setPage(1);
+                      }}
+                    />
+                  </div>
+                  <span>per halaman</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <p>
+                    Menampilkan{" "}
+                    {bookings.length ? (page - 1) * Number(perPage) + 1 : 0} -{" "}
+                    {Math.min(page * Number(perPage), bookings.length)} dari{" "}
+                    {bookings.length} data
+                  </p>
+                  <button
+                    disabled={page <= 1}
+                    onClick={() => setPage((p) => p - 1)}
+                    className="grid h-8 w-8 place-items-center rounded-full border border-[#dde2ec] disabled:opacity-40"
                   >
-                    Bayar Sekarang
+                    ‹
+                  </button>
+                  {Array.from({ length: totalPages }, (_, i) => i + 1).map(
+                    (p) => (
+                      <button
+                        key={p}
+                        onClick={() => setPage(p)}
+                        className={`grid h-8 w-8 place-items-center rounded-full ${p === page ? "bg-[#6100e8] font-bold text-white" : "border border-[#dde2ec]"}`}
+                      >
+                        {p}
+                      </button>
+                    ),
+                  )}
+                  <button
+                    disabled={page >= totalPages}
+                    onClick={() => setPage((p) => p + 1)}
+                    className="grid h-8 w-8 place-items-center rounded-full border border-[#dde2ec] disabled:opacity-40"
+                  >
+                    ›
                   </button>
                 </div>
               </div>
-            )}
-          </aside>
-        </div>
+            </section>
+            <aside className="min-w-0 rounded-[22px] border border-[#e1e5ee] bg-white p-5 shadow-[0_16px_40px_rgba(18,24,48,0.04)]">
+              <div className="flex items-center justify-between">
+                <h3 className="text-[16px] font-extrabold">Detail Booking</h3>
+                {detail && (
+                  <button onClick={() => setSelectedBooking(null)}>
+                    <X size={17} />
+                  </button>
+                )}
+              </div>
+              {!detail ? (
+                <div className="mt-12 rounded-[18px] border border-dashed border-[#d9deea] bg-[#fafbff] p-6 text-center">
+                  <div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-[#f1ecff] text-xl">
+                    🐾
+                  </div>
+                  <p className="mt-4 text-[13px] font-bold text-[#111827]">
+                    Pilih booking dulu
+                  </p>
+                  <p className="mt-1 text-[12px] font-medium text-[#6b7280]">
+                    Klik salah satu data booking di tabel untuk melihat
+                    detailnya.
+                  </p>
+                </div>
+              ) : (
+                <div className="mt-5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="grid h-14 w-14 place-items-center rounded-full bg-[#f1f0ff] text-xl">
+                        🐾
+                      </div>
+                      <div>
+                        <p className="text-[17px] font-extrabold">
+                          {detail.petName}
+                        </p>
+                        <p className="text-[12px] font-semibold text-[#6b7280]">
+                          {detail.petType}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="mt-4 flex items-center gap-2">
+                    <StatusBadge booking={detail} />
+                    <PaymentStatusBadge status={detail.paymentStatus} />
+                    {detail.deliveryMode === "pickup" && (
+                      <span className="rounded-full bg-[#e8f2ff] px-3 py-1 text-[11px] font-extrabold text-[#2563eb]">
+                        {detail.deliveryStatus}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-6 space-y-4">
+                    <div>
+                      <p className="text-[12px] font-bold text-[#6b7280]">
+                        Waktu Booking
+                      </p>
+                      <p className="text-[13px] font-extrabold">
+                        {formatDateTime(detail.bookingAt)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[12px] font-bold text-[#6b7280]">
+                        Layanan
+                      </p>
+                      <p className="text-[13px] font-extrabold">
+                        {detail.service}
+                      </p>
+                      {detail.serviceSnapshot && (
+                        <p className="mt-1 text-[11px] font-bold text-[#6b7280]">
+                          {detail.serviceSnapshot.selectedRuleLabel}
+                          {detail.serviceSnapshot.selectedRuleCondition
+                            ? ` • ${detail.serviceSnapshot.selectedRuleCondition}`
+                            : ""}
+                          {detail.serviceSnapshot.petWeightKg !== undefined
+                            ? ` • ${detail.serviceSnapshot.petWeightKg} kg`
+                            : ""}
+                        </p>
+                      )}
+                      <p className="mt-1 text-[12px] font-extrabold text-[#6100e8]">
+                        {formatCurrency(detail.price)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[12px] font-bold text-[#6b7280]">
+                        Groomer
+                      </p>
+                      <p className="text-[13px] font-extrabold">
+                        {detail.groomer}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[12px] font-bold text-[#6b7280]">
+                        Estimasi Selesai
+                      </p>
+                      <p className="text-[13px] font-extrabold">
+                        {formatDateTime(detail.estimatedEndAt)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[12px] font-bold text-[#6b7280]">
+                        Catatan
+                      </p>
+                      <p className="text-[13px] font-extrabold leading-snug">
+                        {detail.notes || "-"}
+                      </p>
+                    </div>
+                    {detail.deliveryMode === "pickup" && (
+                      <div>
+                        <p className="text-[12px] font-bold text-[#6b7280]">
+                          Status Antar Jemput
+                        </p>
+                        <p className="text-[13px] font-extrabold">
+                          {detail.deliveryStatus}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                  <div className="mt-7">
+                    <h4 className="text-[14px] font-extrabold">
+                      Status Progress
+                    </h4>
+                    <div className="mt-4 space-y-3">
+                      {statusFlow.map((step) => (
+                        <div
+                          key={step}
+                          className="grid grid-cols-[18px_1fr_auto] items-center gap-2 text-[13px]"
+                        >
+                          <span
+                            className={`h-3.5 w-3.5 rounded-full border ${step === detail.status ? "border-[#6100e8] bg-[#6100e8]" : "border-[#cfd6e3]"}`}
+                          />
+                          <span
+                            className={`font-bold ${step === detail.status ? "text-[#111827]" : "text-[#8a91a1]"}`}
+                          >
+                            {step}
+                          </span>
+                          <span className="text-[12px] font-semibold text-[#8a91a1]"></span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="mt-8 grid grid-cols-2 gap-3">
+                    {detail.deliveryMode === "pickup" && (
+                      <button
+                        disabled={
+                          !nextDeliveryStatus || updateBooking.isPending
+                        }
+                        onClick={() =>
+                          nextDeliveryStatus &&
+                          moveToNextDeliveryStatus(detail, nextDeliveryStatus)
+                        }
+                        className="col-span-2 h-10 rounded-full border border-[#2563eb] text-[13px] font-extrabold text-[#2563eb] disabled:cursor-not-allowed disabled:border-[#d7dce8] disabled:text-[#9aa3b5] cursor-pointer"
+                      >
+                        {nextDeliveryStatus
+                          ? `Antar Jemput: ${nextDeliveryStatus}`
+                          : "Antar Jemput Selesai"}
+                      </button>
+                    )}
+                    <button
+                      disabled={!nextStatus || updateStatus.isPending}
+                      onClick={() =>
+                        nextStatus &&
+                        setConfirmStatus({ booking: detail, next: nextStatus })
+                      }
+                      className="h-10 rounded-full border border-[#6100e8] text-[13px] font-extrabold text-[#6100e8] disabled:cursor-not-allowed disabled:border-[#d7dce8] disabled:text-[#9aa3b5] cursor-pointer"
+                    >
+                      {nextStatus ? `Ubah ke ${nextStatus}` : "Status Final"}
+                    </button>
+                    <button
+                      disabled={detail.paymentStatus === "Lunas"}
+                      onClick={() => {
+                        if (detail.paymentStatus !== "Lunas")
+                          setPaymentBooking(detail);
+                      }}
+                      className="h-10 rounded-full bg-[linear-gradient(135deg,#7A13F8,#6100E8)] text-[13px] font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      Bayar Sekarang
+                    </button>
+                  </div>
+                </div>
+              )}
+            </aside>
+          </div>
         </div>
       </div>
       {isModalOpen && <BookingModal onClose={() => setIsModalOpen(false)} />}

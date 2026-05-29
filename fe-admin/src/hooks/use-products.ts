@@ -1,13 +1,11 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { queryClient } from "../app/query-client";
 import {
-  adjustProductStock,
   createProduct,
   deleteProduct,
   getProductSummary,
   getProducts,
   updateProduct,
-  type AdjustStockPayload,
   type ProductCategory,
   type ProductPayload,
   type ProductStatus,
@@ -58,21 +56,6 @@ export function useUpdateProduct() {
 export function useDeleteProduct() {
   return useMutation({
     mutationFn: (id: string) => deleteProduct(id),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["products"] });
-    },
-  });
-}
-
-export function useAdjustStock() {
-  return useMutation({
-    mutationFn: ({
-      id,
-      payload,
-    }: {
-      id: string;
-      payload: AdjustStockPayload;
-    }) => adjustProductStock(id, payload),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["products"] });
     },

@@ -10,6 +10,7 @@ import {
   GroomingServiceSchema,
 } from '../groomings/schemas/grooming-service.schema';
 import { Pet, PetSchema } from '../pets/schemas/pet.schema';
+import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
   imports: [
@@ -19,6 +20,7 @@ import { Pet, PetSchema } from '../pets/schemas/pet.schema';
       { name: Pet.name, schema: PetSchema },
     ]),
     AuditModule,
+    NotificationsModule,
   ],
   controllers: [BookingsController],
   providers: [BookingsService, EventsGateway],

@@ -7,7 +7,6 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { AuditService } from '../audit/audit.service';
 import { Counter, CounterDocument } from '../customers/schemas/counter.schema';
-import { AdjustStockDto } from './dto/adjust-stock.dto';
 import { CreateProductDto } from './dto/create-product.dto';
 import { ListProductsDto } from './dto/list-products.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
@@ -128,8 +127,8 @@ export class ProductsService {
     if (dto.barcode && dto.barcode !== product.barcode)
       await this.ensureBarcodeAvailable(dto.barcode, id);
 
-    const previousStock = product.stok;
-    const patch = { ...dto };
+    const patch = { ...dto } as Partial<UpdateProductDto> & { stok?: number };
+    delete patch.stok;
     if (dto.foto_produk !== undefined && dto.foto_url === undefined) {
       patch.foto_url = dto.foto_produk;
     }
@@ -137,16 +136,6 @@ export class ProductsService {
       patch.foto_produk = dto.foto_url;
     }
     Object.assign(product, patch);
-    if (dto.stok !== undefined && dto.stok !== previousStock) {
-      product.stockHistory.push({
-        type: dto.stok > previousStock ? 'restock' : 'adjustment',
-        qtyBefore: previousStock,
-        qtyAfter: dto.stok,
-        delta: dto.stok - previousStock,
-        note: 'Perubahan stok dari edit produk',
-        createdAt: new Date(),
-      });
-    }
     await product.save();
 
     await this.auditService.log({
@@ -232,44 +221,5 @@ export class ProductsService {
       stock: p.stok,
       level: p.stok <= 0 ? 'Habis' : 'Rendah',
     }));
-  }
-
-  async adjustStock(id: string, dto: AdjustStockDto, actorId?: string) {
-    const product = await this.productModel.findOne({
-      _id: id,
-      status_delete: false,
-    });
-    if (!product) throw new NotFoundException('Produk tidak ditemukan');
-
-    const qtyBefore = product.stok;
-    const delta = dto.type === 'add' ? dto.qty : -dto.qty;
-    const qtyAfter = qtyBefore + delta;
-
-    if (qtyAfter < 0)
-      throw new BadRequestException(
-        `Stok tidak bisa kurang dari 0. Stok saat ini: ${qtyBefore}`,
-      );
-
-    product.stok = qtyAfter;
-    product.stockHistory.push({
-      type: dto.type === 'add' ? 'restock' : 'adjustment',
-      qtyBefore,
-      qtyAfter,
-      delta,
-      note:
-        dto.note?.trim() ||
-        (dto.type === 'add' ? 'Penambahan stok' : 'Pengurangan stok'),
-      createdAt: new Date(),
-    });
-    await product.save();
-
-    await this.auditService.log({
-      actorId,
-      action: 'product.stock_adjusted',
-      resource: 'mst_products',
-      resourceId: product.id,
-      meta: { qtyBefore, qtyAfter, delta, type: dto.type },
-    });
-    return this.toResponse(product);
   }
 }

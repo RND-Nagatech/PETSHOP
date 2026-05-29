@@ -13,6 +13,12 @@ type ApiBookingStatus = BookingStatus | "Sedang Berlangsung";
 
 export type PaymentMethod = "cash" | "non_cash";
 export type PaymentStatus = "Belum Lunas" | "Lunas";
+export type BookingDeliveryStatus =
+  | "Tidak Ada"
+  | "Menunggu Jemput"
+  | "Dijemput"
+  | "Diantar ke Rumah"
+  | "Selesai";
 
 export interface BookingPayment {
   method: PaymentMethod;
@@ -34,13 +40,28 @@ export interface BookingServiceSnapshot {
   durationMinutes: number;
 }
 
+export interface BookingServiceSelectionPayload {
+  serviceId?: string;
+  service?: string;
+  petWeightKg?: number;
+  selectedPriceRuleLabel?: string;
+  selectedPriceRuleIndex?: number;
+}
+
 interface ApiBooking extends Omit<
   Booking,
-  "status" | "paymentStatus" | "payments"
+  "status" | "paymentStatus" | "payments" | "services" | "deliveryStatus"
 > {
   status: ApiBookingStatus;
   paymentStatus?: PaymentStatus;
   payments?: BookingPayment[];
+  services?: BookingServiceSnapshot[];
+  deliveryMode?: "self" | "pickup";
+  pickupAddress?: string;
+  pickupFee?: number;
+  mobilePaymentMethod?: string;
+  mobilePaymentProofPath?: string;
+  deliveryStatus?: BookingDeliveryStatus;
 }
 
 export interface Booking {
@@ -61,6 +82,13 @@ export interface Booking {
   notes: string;
   price: number;
   serviceSnapshot?: BookingServiceSnapshot;
+  services: BookingServiceSnapshot[];
+  deliveryMode?: "self" | "pickup";
+  pickupAddress?: string;
+  pickupFee?: number;
+  mobilePaymentMethod?: string;
+  mobilePaymentProofPath?: string;
+  deliveryStatus: BookingDeliveryStatus;
 }
 
 export interface CreateBookingPayload {
@@ -70,8 +98,9 @@ export interface CreateBookingPayload {
   petType: string;
   ownerName: string;
   ownerPhone: string;
+  services?: BookingServiceSelectionPayload[];
   serviceId?: string;
-  service: string;
+  service?: string;
   petWeightKg?: number;
   selectedPriceRuleLabel?: string;
   selectedPriceRuleIndex?: number;
@@ -88,6 +117,7 @@ export interface UpdateBookingPayload {
   petType?: string;
   ownerName?: string;
   ownerPhone?: string;
+  services?: BookingServiceSelectionPayload[];
   serviceId?: string;
   service?: string;
   petWeightKg?: number;
@@ -96,6 +126,7 @@ export interface UpdateBookingPayload {
   groomer?: string;
   bookingAt?: string;
   notes?: string;
+  deliveryStatus?: BookingDeliveryStatus;
 }
 
 export interface BookingSummary {
@@ -121,7 +152,16 @@ export function normalizeBooking(booking: ApiBooking): Booking {
     ...booking,
     status: normalizeBookingStatus(booking.status),
     paymentStatus: booking.paymentStatus ?? "Belum Lunas",
+    deliveryStatus:
+      booking.deliveryStatus ??
+      (booking.deliveryMode === "pickup" ? "Menunggu Jemput" : "Tidak Ada"),
     payments: booking.payments ?? [],
+    services:
+      booking.services?.length && booking.services.length > 0
+        ? booking.services
+        : booking.serviceSnapshot
+          ? [booking.serviceSnapshot]
+          : [],
   };
 }
 

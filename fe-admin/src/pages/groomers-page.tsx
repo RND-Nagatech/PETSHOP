@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Bell, Edit3, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { Edit3, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { NotificationBell } from "../components/notifications/notification-bell";
 import { useScrollHeader } from '../hooks/use-scroll-header';
 import { TablePagination } from '../components/ui/table-pagination';
 import { useCreateGroomer, useDeleteGroomer, useGroomers, useReactivateGroomer, useUpdateGroomer } from '../hooks/use-groomers';
@@ -279,10 +280,7 @@ export function GroomersPage() {
                     <p className="mt-1 text-[12px] font-semibold text-[#6b7280]"><span className="text-[#5b2eff]">Dashboard</span> / Data Groomer</p>
                 </div>
                 <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:gap-3 md:w-auto md:justify-end">
-                    <button type="button" className="relative grid h-10 w-10 shrink-0 place-items-center rounded-full border border-[#dde2ec] bg-white text-[#111827] shadow-sm">
-                        <Bell size={18} />
-                        <span className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-[#ff3347] text-[10px] font-extrabold text-white">3</span>
-                    </button>
+                    <NotificationBell />
                     <button
                         type="button"
                         onClick={openAdd}

@@ -6,6 +6,10 @@ import {
   TtBookingDocument,
 } from '../bookings/schemas/booking.schema';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
+import {
+  Purchase,
+  PurchaseDocument,
+} from '../purchases/schemas/purchase.schema';
 import { FinancialReportDto } from './dto/financial-report.dto';
 
 export interface FinancialReportRow {
@@ -23,6 +27,8 @@ export class ReportsService {
     @InjectModel(Order.name) private readonly orderModel: Model<OrderDocument>,
     @InjectModel(TtBooking.name)
     private readonly bookingModel: Model<TtBookingDocument>,
+    @InjectModel(Purchase.name)
+    private readonly purchaseModel: Model<PurchaseDocument>,
   ) {}
 
   async getFinancialReport(query: FinancialReportDto) {
@@ -63,7 +69,7 @@ export class ReportsService {
   }
 
   private async getFinancialDetailRows(start: Date, end: Date) {
-    const [orders, bookingPayments] = await Promise.all([
+    const [orders, bookingPayments, purchases] = await Promise.all([
       this.orderModel
         .find({ status: 'completed', createdAt: { $gte: start, $lte: end } })
         .sort({ createdAt: 1 })
@@ -105,6 +111,13 @@ export class ReportsService {
         },
         { $sort: { tanggal: 1 } },
       ]),
+      this.purchaseModel
+        .find({
+          status: 'completed',
+          purchaseDate: { $gte: start, $lte: end },
+        })
+        .sort({ purchaseDate: 1 })
+        .lean<Array<Purchase & { purchaseDate?: Date }>>(),
     ]);
 
     const orderRows = orders.map((order) => ({
@@ -127,7 +140,18 @@ export class ReportsService {
       tanggal: payment.tanggal,
     }));
 
-    return [...orderRows, ...groomingRows].sort(
+    const purchaseRows = purchases.map((purchase) => ({
+      no: 0,
+      kategori: 'Pembelian Produk',
+      deskripsi: `${purchase.no_pembelian} - ${purchase.supplierName} - ${purchase.items
+        .map((item) => `${item.nama_produk} x${item.qty}`)
+        .join(', ')}`,
+      uangMasuk: 0,
+      uangKeluar: purchase.total,
+      tanggal: purchase.purchaseDate,
+    }));
+
+    return [...orderRows, ...groomingRows, ...purchaseRows].sort(
       (a, b) =>
         new Date(a.tanggal ?? 0).getTime() - new Date(b.tanggal ?? 0).getTime(),
     );

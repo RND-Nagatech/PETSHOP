@@ -13,6 +13,9 @@ import { BookingsModule } from './modules/bookings/bookings.module';
 import { GroomingsModule } from './modules/groomings/groomings.module';
 import { GroomersModule } from './modules/groomers/groomers.module';
 import { ProductsModule } from './modules/products/products.module';
+import { PesananModule } from './modules/pesanan/pesanan.module';
+import { PurchasesModule } from './modules/purchases/purchases.module';
+import { SuppliersModule } from './modules/suppliers/suppliers.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
 import { OrdersModule } from './modules/orders/orders.module';
 import { PaymentsModule } from './modules/payments/payments.module';
@@ -20,6 +23,7 @@ import { MembershipsModule } from './modules/memberships/memberships.module';
 import { PromotionsModule } from './modules/promotions/promotions.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { ReportsModule } from './modules/reports/reports.module';
+import { RemindersModule } from './modules/reminders/reminders.module';
 import { SettingsModule } from './modules/settings/settings.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { UploadsModule } from './modules/uploads/uploads.module';
@@ -65,6 +69,9 @@ import { EventsGateway } from './gateways/events.gateway';
     GroomingsModule,
     GroomersModule,
     ProductsModule,
+    PesananModule,
+    SuppliersModule,
+    PurchasesModule,
     InventoryModule,
     OrdersModule,
     PaymentsModule,
@@ -72,6 +79,7 @@ import { EventsGateway } from './gateways/events.gateway';
     PromotionsModule,
     NotificationsModule,
     ReportsModule,
+    RemindersModule,
     SettingsModule,
     AuditModule,
     UploadsModule,

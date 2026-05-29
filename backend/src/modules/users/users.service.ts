@@ -22,10 +22,12 @@ export const menuPermissions = [
   { key: 'customers', label: 'Hewan & Customer', group: 'Master Data' },
   { key: 'orders', label: 'Penjualan (POS)', group: 'Penjualan' },
   { key: 'products', label: 'Produk', group: 'Produk & Stok' },
-  { key: 'memberships', label: 'Paket & Membership', group: 'Penjualan' },
+  { key: 'suppliers', label: 'Supplier', group: 'Produk & Stok' },
+  { key: 'purchases', label: 'Pembelian', group: 'Pembelian' },
   { key: 'reports', label: 'Laporan', group: 'Laporan & Keuangan' },
   { key: 'finance', label: 'Keuangan', group: 'Laporan & Keuangan' },
   { key: 'promotions', label: 'Promo & Diskon', group: 'Marketing' },
+  { key: 'notifications', label: 'Notifikasi', group: 'Operasional' },
   { key: 'reminders', label: 'Pengingat', group: 'Operasional' },
   { key: 'settings', label: 'Pengaturan', group: 'Pengaturan' },
 ] as const;

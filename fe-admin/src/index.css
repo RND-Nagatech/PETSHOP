@@ -10,6 +10,7 @@
     min-width: 0;
     max-width: min(100%, 1480px);
   }
+
   .admin-table-x {
     position: relative;
     z-index: 20;
@@ -23,10 +24,24 @@
   }
 }
 
-* { box-sizing: border-box; }
+* {
+  box-sizing: border-box;
+}
+
 body {
   margin: 0;
   font-family: Poppins, system-ui, sans-serif;
   color: var(--text-primary);
   background: linear-gradient(180deg, #faf7ff 0%, #ffffff 100%);
+}
+
+/* Show pointer cursor for interactive elements to indicate clickability */
+button:not([disabled]),
+a,
+[role="button"],
+input[type="button"],
+input[type="submit"],
+input[type="reset"],
+label[for] {
+  cursor: pointer;
 }

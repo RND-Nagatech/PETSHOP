@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pawcare/core/constants/app_constants.dart';
 import 'package:pawcare/core/constants/asset_constants.dart';
@@ -586,9 +587,25 @@ class _PhoneInput extends StatelessWidget {
           enabled: enabled,
           keyboardType: TextInputType.phone,
           textInputAction: TextInputAction.next,
+          inputFormatters: [
+            FilteringTextInputFormatter.digitsOnly,
+            TextInputFormatter.withFunction((oldValue, newValue) {
+              // prevent leading zero: if user types '0' as first char, strip it
+              if (oldValue.text.isEmpty && newValue.text.startsWith('0')) {
+                final cleaned = newValue.text.replaceFirst(RegExp(r'^0+'), '');
+                return TextEditingValue(
+                  text: cleaned,
+                  selection: TextSelection.collapsed(offset: cleaned.length),
+                );
+              }
+              return newValue;
+            }),
+          ],
           validator: (value) {
             final phone = value?.trim() ?? '';
             if (phone.isEmpty) return 'Nomor handphone harus diisi';
+            if (phone.startsWith('0'))
+              return 'Jangan diawali 0 karena +62 sudah ada';
             if (phone.length < 8) return 'Nomor handphone tidak valid';
             return null;
           },

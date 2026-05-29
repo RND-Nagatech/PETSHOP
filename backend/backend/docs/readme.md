@@ -250,8 +250,8 @@ Standar field:
 Query publik/mobile wajib filter:
 
 ```ts
-status_delete: false
-status: 'active'
+status_delete: false;
+status: 'active';
 ```
 
 ## Rekomendasi Urutan Implementasi
@@ -271,3 +271,107 @@ status: 'active'
 - Untuk preview FE, convert path `/uploads/...` menjadi `${API_ORIGIN}/uploads/...`.
 - Pastikan `/uploads` di backend bisa dibaca lintas origin karena FE dan Flutter dev bisa beda host.
 - Tetap gunakan response envelope standar: `success`, `message`, `data`.
+
+## Pengaturan Toko & Antar Jemput untuk Flutter
+
+Backend menyediakan konfigurasi toko dan aturan antar jemput dari sumber yang sama dengan web admin.
+
+### Endpoint Mobile
+
+- `GET /api/v1/settings/mobile`
+  - Public endpoint untuk mengambil konfigurasi umum toko dan bisnis.
+  - Response `data.general` berisi master toko seperti nama, alamat, kontak, latitude, longitude.
+  - Response `data.business` berisi aturan antar jemput seperti radius gratis dan mode hitung ongkir.
+
+- `POST /api/v1/settings/delivery-quote`
+  - Public endpoint untuk menghitung ongkir berdasarkan jarak customer ke toko.
+  - Body:
+
+```json
+{
+  "distanceKm": 6.5
+}
+```
+
+- Response utama:
+
+```json
+{
+  "enabled": true,
+  "distanceKm": 6.5,
+  "freeDeliveryRadiusKm": 5,
+  "chargeableDistanceKm": 1.5,
+  "isFree": false,
+  "fee": 10000,
+  "currency": "IDR",
+  "calculationMode": "flat_over_radius"
+}
+```
+
+### Catatan Implementasi Flutter
+
+- Simpan koordinat toko dari `data.general.latitude` dan `data.general.longitude`.
+- Saat user memilih/input alamat, hitung jarak alamat user ke koordinat toko di Flutter atau lewat service maps, lalu kirim `distanceKm` ke `delivery-quote`.
+- Jika `isFree = true`, tampilkan gratis ongkir/antar jemput.
+- Jika `isFree = false`, tampilkan `fee` sebagai biaya antar jemput.
+- Jangan hardcode radius 5 km di Flutter; selalu baca dari endpoint settings agar perubahan admin langsung berlaku.
+
+## Pengingat Terjadwal & Fonnte
+
+Pengingat terjadwal disimpan di collection `tt_reminders` dan dikirim melalui `WhatsappService` yang memakai Fonnte.
+
+### Admin Web Endpoint
+
+- `GET /api/v1/reminders`
+  - Query: `search`, `type`, `status`, `tab`, `page`, `limit`.
+  - `tab`: `all`, `upcoming`, `overdue`, `completed`.
+
+- `POST /api/v1/reminders`
+  - Membuat pengingat terjadwal.
+
+```json
+{
+  "title": "Pengingat Grooming Milo",
+  "description": "Grooming rutin Milo",
+  "type": "grooming",
+  "customerId": "...",
+  "petId": "...",
+  "phone": "082126093567",
+  "scheduledAt": "2026-05-20T09:00:00.000Z",
+  "repeat": "none",
+  "message": "Halo Kak, Milo sudah waktunya grooming lagi di PawCare."
+}
+```
+
+- `PATCH /api/v1/reminders/:id`
+- `POST /api/v1/reminders/:id/send-now`
+- `POST /api/v1/reminders/:id/complete`
+- `DELETE /api/v1/reminders/:id`
+
+### Mobile APK Endpoint
+
+- `GET /api/v1/reminders/mobile/my`
+  - Mengambil pengingat milik customer berdasarkan akun login.
+  - Backend mencocokkan user mobile dengan customer melalui nomor HP atau email.
+
+- `POST /api/v1/reminders/mobile`
+  - Customer dapat membuat pengingat dari APK.
+  - Backend otomatis mengisi customer dan nomor HP dari akun/customer terkait.
+
+### Scheduler
+
+- Scheduler aktif default dan memproses reminder `scheduled` yang `scheduledAt <= now`.
+- Dapat dimatikan dengan env `REMINDER_SCHEDULER_ENABLED=false`.
+- Interval default 60 detik, bisa diatur dengan `REMINDER_SCHEDULER_INTERVAL_MS`.
+- Pengiriman memakai env Fonnte yang sudah ada:
+  - `FONNTE_TOKEN`
+  - `FONNTE_BASE_URL`
+
+### Status
+
+- `scheduled`: menunggu waktu kirim.
+- `processing`: sedang dikirim.
+- `sent`: berhasil terkirim untuk reminder sekali jalan.
+- `failed`: gagal kirim, bisa dikirim ulang manual dari admin.
+- `completed`: ditandai selesai manual.
+- `cancelled`: dibatalkan/dihapus soft delete.

@@ -1,20 +1,26 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:pawcare/core/constants/app_constants.dart';
 import 'package:pawcare/core/constants/asset_constants.dart';
 import 'package:pawcare/core/injector.dart';
+import 'package:pawcare/core/router/route_names.dart';
 import 'package:pawcare/core/services/storage_service.dart';
 import 'package:pawcare/core/theme/app_colors.dart';
 import 'package:pawcare/core/theme/app_text_styles.dart';
+import 'package:pawcare/features/akun/presentation/pages/akun_page.dart';
 import 'package:pawcare/features/kategori/presentation/pages/kategori_page.dart';
 import 'package:pawcare/features/home/domain/entities/home.dart';
 import 'package:pawcare/features/home/presentation/bloc/home_bloc.dart';
 import 'package:pawcare/features/home/presentation/widgets/bottom_navigation/pawcare_bottom_navigation.dart';
 import 'package:pawcare/features/keranjang/presentation/bloc/keranjang_bloc.dart';
 import 'package:pawcare/features/keranjang/presentation/pages/keranjang_page.dart';
+import 'package:pawcare/features/pesanan/presentation/pages/pesanan_page.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -54,6 +60,91 @@ class _HomePageState extends State<HomePage>
             .trim();
     if (!mounted || name.isEmpty) return;
     setState(() => _displayName = name.split(' ').first);
+  }
+
+  void _handleBannerCta(HomeBanner banner) {
+    final type = banner.ctaType.trim().toLowerCase();
+    final target = banner.ctaTarget.trim();
+
+    if (type == 'none') return;
+
+    if (type == 'product') {
+      if (target.isEmpty) {
+        setState(() => _currentIndex = 1);
+        return;
+      }
+      _goToCategoryDetail(
+        categoryType: 'product',
+        name: target,
+        target: target,
+      );
+      return;
+    }
+
+    if (type == 'service') {
+      _goToCategoryDetail(
+        categoryType: 'service',
+        name: target.isEmpty ? 'Grooming' : target,
+        target: target.isEmpty ? 'grooming' : target,
+      );
+      return;
+    }
+
+    if (type == 'category') {
+      if (target.isEmpty) {
+        setState(() => _currentIndex = 1);
+        return;
+      }
+      _goToCategoryDetail(
+        categoryType: _looksLikeServiceCategory(target) ? 'service' : 'product',
+        name: target,
+        target: target,
+      );
+      return;
+    }
+
+    if (type == 'url') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            target.isEmpty
+                ? 'Target URL banner belum diisi.'
+                : 'Link eksternal: $target',
+          ),
+        ),
+      );
+    }
+  }
+
+  bool _looksLikeServiceCategory(String value) {
+    final normalized = value.toLowerCase();
+    return normalized == 'grooming' ||
+        normalized == 'treatment' ||
+        normalized == 'addon' ||
+        normalized == 'package' ||
+        normalized.contains('layanan');
+  }
+
+  void _goToCategoryDetail({
+    required String categoryType,
+    required String name,
+    required String target,
+  }) {
+    final categoryId = _slugify(target.isEmpty ? name : target);
+    context.go(
+      '/kategori/$categoryId?name=${Uri.encodeComponent(name)}'
+      '&type=${Uri.encodeComponent(categoryType)}'
+      '&target=${Uri.encodeComponent(target.isEmpty ? name : target)}',
+    );
+  }
+
+  String _slugify(String value) {
+    final normalized = value
+        .toLowerCase()
+        .replaceAll('&', 'dan')
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'(^-|-$)'), '');
+    return normalized.isEmpty ? 'promo' : normalized;
   }
 
   Future<void> _runFlyToCart(Offset startPosition, IconData icon) async {
@@ -127,129 +218,144 @@ class _HomePageState extends State<HomePage>
         ),
       ],
       child: Scaffold(
-        backgroundColor: const Color(0xFFFBFAFF),
+        backgroundColor: Colors.white,
         bottomNavigationBar: BlocBuilder<KeranjangBloc, KeranjangState>(
           builder: (context, cartState) {
             return PawCareBottomNavigation(
               currentIndex: _currentIndex,
               cartCount: cartState.keranjang.totalItems,
               onTap: (index) {
-                if (index == 0 || index == 1 || index == 2) {
-                  setState(() => _currentIndex = index);
-                }
+                setState(() => _currentIndex = index);
               },
             );
           },
         ),
         body: SafeArea(
           bottom: false,
-          child: BlocBuilder<HomeBloc, HomeState>(
-            builder: (context, state) {
-              final isLoading = state is HomeLoading || state is HomeInitial;
-              final data =
-                  state is HomeLoaded ? state.data : const HomeData.empty();
+          child: ColoredBox(
+            color: const Color(0xFFFBFAFF),
+            child: BlocBuilder<HomeBloc, HomeState>(
+              builder: (context, state) {
+                final isLoading = state is HomeLoading || state is HomeInitial;
+                final data =
+                    state is HomeLoaded ? state.data : const HomeData.empty();
 
-              // Home tab content (index 0)
-              final homeContent = RefreshIndicator(
-                color: AppColors.primaryPurple,
-                onRefresh: () async {
-                  context.read<HomeBloc>().add(const HomeRefreshed());
-                },
-                child: CustomScrollView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  slivers: [
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(24.w, 22.h, 24.w, 16.h),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _HomeHeader(displayName: _displayName),
-                            SizedBox(height: 22.h),
-                            const _SearchBar(),
-                            SizedBox(height: 18.h),
-                            if (state is HomeError)
-                              _ErrorCard(
-                                message: state.message,
-                                onRetry: () => context
-                                    .read<HomeBloc>()
-                                    .add(const HomeRequested()),
-                              )
-                            else ...[
-                              _PromoBannerSection(
-                                banners: data.banners,
-                                isLoading: isLoading,
-                              ),
-                              SizedBox(height: 18.h),
-                              _CategorySection(
-                                categories: data.categories,
-                                isLoading: isLoading,
-                              ),
-                              SizedBox(height: 24.h),
-                              _SectionHeader(
-                                title: 'Rekomendasi Untukmu',
-                                onSeeAll: () =>
-                                    setState(() => _currentIndex = 1),
-                              ),
-                              SizedBox(height: 12.h),
-                              _RecommendedProducts(
-                                products: data.recommendedProducts,
-                                isLoading: isLoading,
-                                onAddToCart: (productId, position) async {
-                                  context
-                                      .read<KeranjangBloc>()
-                                      .add(KeranjangItemAdded(productId));
-                                  await _runFlyToCart(
-                                    position,
-                                    Icons.shopping_bag_rounded,
-                                  );
-                                },
-                              ),
-                              SizedBox(height: 24.h),
-                              _SectionHeader(
-                                title: 'Layanan Populer',
-                                onSeeAll: () =>
-                                    setState(() => _currentIndex = 1),
-                              ),
-                              SizedBox(height: 12.h),
-                              _PopularServices(
-                                services: data.popularServices,
-                                isLoading: isLoading,
-                              ),
+                // Home tab content (index 0)
+                final homeContent = RefreshIndicator(
+                  color: AppColors.primaryPurple,
+                  onRefresh: () async {
+                    context.read<HomeBloc>().add(const HomeRefreshed());
+                  },
+                  child: CustomScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    slivers: [
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(24.w, 22.h, 24.w, 16.h),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _HomeHeader(displayName: _displayName),
+                              SizedBox(height: 28.h),
+                              if (state is HomeError)
+                                _ErrorCard(
+                                  message: state.message,
+                                  onRetry: () => context
+                                      .read<HomeBloc>()
+                                      .add(const HomeRequested()),
+                                )
+                              else ...[
+                                _PromoBannerSection(
+                                  banners: data.banners,
+                                  isLoading: isLoading,
+                                  onBannerTap: _handleBannerCta,
+                                ),
+                                SizedBox(height: 18.h),
+                                _CategorySection(
+                                  categories: data.categories,
+                                  isLoading: isLoading,
+                                ),
+                                SizedBox(height: 24.h),
+                                _SectionHeader(
+                                  title: 'Rekomendasi Untukmu',
+                                  onSeeAll: () =>
+                                      setState(() => _currentIndex = 1),
+                                ),
+                                SizedBox(height: 12.h),
+                                _RecommendedProducts(
+                                  products: data.recommendedProducts,
+                                  isLoading: isLoading,
+                                  onAddToCart: (productId, position) async {
+                                    context
+                                        .read<KeranjangBloc>()
+                                        .add(KeranjangItemAdded(productId));
+                                    await _runFlyToCart(
+                                      position,
+                                      Icons.shopping_bag_rounded,
+                                    );
+                                  },
+                                ),
+                                SizedBox(height: 24.h),
+                                _SectionHeader(
+                                  title: 'Layanan Populer',
+                                  onSeeAll: () =>
+                                      setState(() => _currentIndex = 1),
+                                ),
+                                SizedBox(height: 12.h),
+                                _PopularServices(
+                                  services: data.popularServices,
+                                  isLoading: isLoading,
+                                ),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
                       ),
-                    ),
-                    SliverToBoxAdapter(child: SizedBox(height: 18.h)),
-                  ],
-                ),
-              );
+                      SliverToBoxAdapter(child: SizedBox(height: 18.h)),
+                    ],
+                  ),
+                );
 
-              final categoryContent = KategoriPage(
-                key: const ValueKey('kategori-tab'),
-                embedded: true,
-                onBack: () => setState(() => _currentIndex = 0),
-              );
-              const cartContent = KeranjangPage(
-                key: ValueKey('cart-tab'),
-                embedded: true,
-              );
+                final categoryContent = KategoriPage(
+                  key: const ValueKey('kategori-tab'),
+                  embedded: true,
+                  onBack: () => setState(() => _currentIndex = 0),
+                );
+                const cartContent = KeranjangPage(
+                  key: ValueKey('cart-tab'),
+                  embedded: true,
+                );
+                final ordersContent = PesananPage(
+                  key: const ValueKey('orders-tab'),
+                  embedded: true,
+                  onBottomNavTap: (index) =>
+                      setState(() => _currentIndex = index),
+                );
+                final accountContent = AkunPage(
+                  key: const ValueKey('akun-tab'),
+                  embedded: true,
+                  onOpenOrders: () => setState(() => _currentIndex = 3),
+                );
 
-              return AnimatedSwitcher(
-                duration: const Duration(milliseconds: 240),
-                switchInCurve: Curves.easeOutCubic,
-                switchOutCurve: Curves.easeInCubic,
-                child: _currentIndex == 1
-                    ? categoryContent
-                    : _currentIndex == 2
-                        ? cartContent
-                        : KeyedSubtree(
-                            key: const ValueKey('home-tab'),
-                            child: homeContent,
-                          ),
-              );
-            },
+                return AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 240),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  child: _currentIndex == 1
+                      ? categoryContent
+                      : _currentIndex == 2
+                          ? cartContent
+                          : _currentIndex == 3
+                              ? ordersContent
+                              : _currentIndex == 4
+                                  ? accountContent
+                                  : KeyedSubtree(
+                                      key: const ValueKey('home-tab'),
+                                      child: homeContent,
+                                    ),
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -338,54 +444,16 @@ class _HomeHeader extends StatelessWidget {
   }
 }
 
-class _SearchBar extends StatelessWidget {
-  const _SearchBar();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 52.h,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10.r),
-        border: Border.all(color: const Color(0xFFD6DAEA)),
-      ),
-      child: Row(
-        children: [
-          SizedBox(width: 16.w),
-          Icon(Icons.search_rounded,
-              size: 24.sp, color: const Color(0xFF66709A)),
-          SizedBox(width: 12.w),
-          Expanded(
-            child: Text(
-              'Cari produk, layanan, atau kategori...',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTextStyles.bodySmall.copyWith(
-                color: const Color(0xFF8B93B0),
-                fontSize: 12.2.sp,
-              ),
-            ),
-          ),
-          Container(
-            width: 1,
-            height: 26.h,
-            color: const Color(0xFFE2E5F0),
-          ),
-          SizedBox(width: 13.w),
-          Icon(Icons.tune_rounded, size: 22.sp, color: const Color(0xFF27345F)),
-          SizedBox(width: 14.w),
-        ],
-      ),
-    );
-  }
-}
-
 class _PromoBannerSection extends StatefulWidget {
   final List<HomeBanner> banners;
   final bool isLoading;
+  final ValueChanged<HomeBanner> onBannerTap;
 
-  const _PromoBannerSection({required this.banners, required this.isLoading});
+  const _PromoBannerSection({
+    required this.banners,
+    required this.isLoading,
+    required this.onBannerTap,
+  });
 
   @override
   State<_PromoBannerSection> createState() => _PromoBannerSectionState();
@@ -394,11 +462,60 @@ class _PromoBannerSection extends StatefulWidget {
 class _PromoBannerSectionState extends State<_PromoBannerSection> {
   final _controller = PageController(viewportFraction: 0.94);
   int _activeIndex = 0;
+  Timer? _autoTimer;
+  bool _userScrolling = false;
+  static const _autoDuration = Duration(seconds: 4);
 
   @override
   void dispose() {
+    _autoTimer?.cancel();
     _controller.dispose();
     super.dispose();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _startAutoScrollIfNeeded();
+  }
+
+  @override
+  void didUpdateWidget(covariant _PromoBannerSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.banners.length != widget.banners.length ||
+        oldWidget.isLoading != widget.isLoading) {
+      _autoTimer?.cancel();
+      // reset active index if out of range
+      if (_activeIndex >= widget.banners.length) _activeIndex = 0;
+      _startAutoScrollIfNeeded();
+    }
+  }
+
+  void _startAutoScrollIfNeeded() {
+    _autoTimer?.cancel();
+    if (widget.banners.length <= 1) return;
+    _autoTimer = Timer.periodic(_autoDuration, (_) async {
+      if (!mounted) return;
+      if (_userScrolling) return;
+      if (!_controller.hasClients) return;
+      final itemCount = widget.banners.length;
+      final next = (_activeIndex + 1) % itemCount;
+      try {
+        await _controller.animateToPage(
+          next,
+          duration: const Duration(milliseconds: 500),
+          curve: Curves.easeInOut,
+        );
+      } catch (_) {}
+    });
+  }
+
+  void _restartAutoScrollDelayed() {
+    _autoTimer?.cancel();
+    // restart after a short idle period
+    _autoTimer = Timer(const Duration(seconds: 6), () {
+      if (mounted) _startAutoScrollIfNeeded();
+    });
   }
 
   @override
@@ -413,18 +530,32 @@ class _PromoBannerSectionState extends State<_PromoBannerSection> {
       children: [
         SizedBox(
           height: 170.h,
-          child: PageView.builder(
-            controller: _controller,
-            onPageChanged: (index) => setState(() => _activeIndex = index),
-            itemCount: widget.isLoading ? 1 : banners.length,
-            itemBuilder: (context, index) {
-              return Padding(
-                padding: EdgeInsets.only(right: 12.w),
-                child: widget.isLoading
-                    ? const _BannerSkeleton()
-                    : _PromoBanner(banner: banners[index]),
-              );
+          child: NotificationListener<ScrollNotification>(
+            onNotification: (notification) {
+              if (notification is ScrollStartNotification) {
+                _userScrolling = true;
+              } else if (notification is ScrollEndNotification) {
+                _userScrolling = false;
+                _restartAutoScrollDelayed();
+              }
+              return false;
             },
+            child: PageView.builder(
+              controller: _controller,
+              onPageChanged: (index) => setState(() => _activeIndex = index),
+              itemCount: widget.isLoading ? 1 : banners.length,
+              itemBuilder: (context, index) {
+                return Padding(
+                  padding: EdgeInsets.only(right: 12.w),
+                  child: widget.isLoading
+                      ? const _BannerSkeleton()
+                      : _PromoBanner(
+                          banner: banners[index],
+                          onTap: () => widget.onBannerTap(banners[index]),
+                        ),
+                );
+              },
+            ),
           ),
         ),
         SizedBox(height: 10.h),
@@ -454,127 +585,187 @@ class _PromoBannerSectionState extends State<_PromoBannerSection> {
 
 class _PromoBanner extends StatelessWidget {
   final HomeBanner banner;
+  final VoidCallback onTap;
 
-  const _PromoBanner({required this.banner});
+  const _PromoBanner({required this.banner, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
     final imageUrl = AppConstants.publicAssetUrl(banner.imagePath);
-    return Container(
+    return Material(
+      color: Colors.transparent,
       clipBehavior: Clip.hardEdge,
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF681FFF), Color(0xFF4A16E8)],
-        ),
-        borderRadius: BorderRadius.circular(10.r),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primaryPurple.withValues(alpha: 0.2),
-            blurRadius: 24,
-            offset: const Offset(0, 12),
-          ),
-        ],
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-            right: -8.w,
-            bottom: -4.h,
-            child: imageUrl.isEmpty
-                ? Image.asset(
-                    AssetConstants.loginPetHero,
-                    width: 204.w,
-                    height: 150.h,
-                    fit: BoxFit.contain,
-                  )
-                : CachedNetworkImage(
-                    imageUrl: imageUrl,
-                    width: 214.w,
-                    height: 170.h,
-                    fit: BoxFit.cover,
-                    errorWidget: (_, __, ___) => Image.asset(
-                      AssetConstants.loginPetHero,
-                      width: 204.w,
-                      height: 150.h,
-                      fit: BoxFit.contain,
-                    ),
-                  ),
-          ),
-          Positioned(
-            right: 12.w,
-            top: 12.h,
-            child: Icon(
-              Icons.pets_rounded,
-              color: Colors.white.withValues(alpha: 0.18),
-              size: 42.sp,
+      borderRadius: BorderRadius.circular(16.r),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16.r),
+        child: Ink(
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF7A20FF), Color(0xFF4A16E8)],
             ),
+            borderRadius: BorderRadius.circular(16.r),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.primaryPurple.withValues(alpha: 0.22),
+                blurRadius: 24,
+                offset: const Offset(0, 12),
+              ),
+            ],
           ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(18.w, 20.h, 150.w, 18.h),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  banner.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.h4.copyWith(
-                    color: Colors.white,
-                    fontSize: 20.sp,
-                    height: 1.18,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                SizedBox(height: 8.h),
-                Text(
-                  banner.subtitle.isEmpty
-                      ? 'Promo terbaik untuk hewan kesayanganmu'
-                      : banner.subtitle,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.bodySmall.copyWith(
-                    color: Colors.white,
-                    fontSize: 12.2.sp,
-                    height: 1.35,
-                  ),
-                ),
-                const Spacer(),
-                Container(
-                  height: 38.h,
-                  padding: EdgeInsets.symmetric(horizontal: 14.w),
+          child: Stack(
+            children: [
+              Positioned(
+                right: 0,
+                top: 0,
+                bottom: 0,
+                width: 178.w,
+                child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(6.r),
+                    color: Colors.white.withValues(alpha: 0.08),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          banner.ctaText.isEmpty
-                              ? 'Belanja Sekarang'
-                              : banner.ctaText,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTextStyles.buttonSmall.copyWith(
-                            color: AppColors.primaryPurple,
-                            fontSize: 11.5.sp,
-                            fontWeight: FontWeight.w800,
+                  child: imageUrl.isEmpty
+                      ? Padding(
+                          padding: EdgeInsets.only(top: 14.h, right: 2.w),
+                          child: Image.asset(
+                            AssetConstants.loginPetHero,
+                            fit: BoxFit.contain,
+                            alignment: Alignment.bottomRight,
+                          ),
+                        )
+                      : CachedNetworkImage(
+                          imageUrl: imageUrl,
+                          fit: BoxFit.cover,
+                          alignment: Alignment.center,
+                          errorWidget: (_, __, ___) => Padding(
+                            padding: EdgeInsets.only(top: 14.h, right: 2.w),
+                            child: Image.asset(
+                              AssetConstants.loginPetHero,
+                              fit: BoxFit.contain,
+                              alignment: Alignment.bottomRight,
+                            ),
                           ),
                         ),
-                      ),
-                      SizedBox(width: 8.w),
-                      Icon(Icons.arrow_forward_rounded,
-                          size: 15.sp, color: AppColors.primaryPurple),
-                    ],
+                ),
+              ),
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [
+                        const Color(0xFF6718F4),
+                        const Color(0xFF6718F4).withValues(alpha: 0.96),
+                        const Color(0xFF6718F4).withValues(alpha: 0.42),
+                        Colors.transparent,
+                      ],
+                      stops: const [0, 0.42, 0.68, 1],
+                    ),
                   ),
                 ),
-              ],
-            ),
+              ),
+              Positioned(
+                left: -34.w,
+                bottom: -40.h,
+                child: Container(
+                  width: 126.w,
+                  height: 126.w,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white.withValues(alpha: 0.08),
+                  ),
+                ),
+              ),
+              Positioned(
+                right: 12.w,
+                top: 12.h,
+                child: Icon(
+                  Icons.pets_rounded,
+                  color: Colors.white.withValues(alpha: 0.18),
+                  size: 42.sp,
+                ),
+              ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(18.w, 18.h, 154.w, 16.h),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      banner.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.h4.copyWith(
+                        color: Colors.white,
+                        fontSize: 18.5.sp,
+                        height: 1.12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    SizedBox(height: 8.h),
+                    Text(
+                      banner.subtitle.isEmpty
+                          ? 'Promo terbaik untuk hewan kesayanganmu'
+                          : banner.subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.bodySmall.copyWith(
+                        color: Colors.white.withValues(alpha: 0.92),
+                        fontSize: 11.6.sp,
+                        height: 1.32,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    const Spacer(),
+                    Container(
+                      height: 40.h,
+                      constraints: BoxConstraints(maxWidth: 128.w),
+                      padding: EdgeInsets.symmetric(horizontal: 13.w),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(8.r),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.08),
+                            blurRadius: 14,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              banner.ctaText.isEmpty
+                                  ? 'Belanja Sekarang'
+                                  : banner.ctaText,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyles.buttonSmall.copyWith(
+                                color: AppColors.primaryPurple,
+                                fontSize: 11.3.sp,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          SizedBox(width: 7.w),
+                          Icon(
+                            Icons.arrow_forward_rounded,
+                            size: 15.sp,
+                            color: AppColors.primaryPurple,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -653,29 +844,39 @@ class _CategoryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = _parseColor(item.color);
-    return Container(
-      height: 84.h,
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.09),
-        borderRadius: BorderRadius.circular(9.r),
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(_categoryIcon(item.icon), color: color, size: 27.sp),
-          SizedBox(height: 8.h),
-          Text(
-            item.name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: AppTextStyles.caption.copyWith(
-              color: color,
-              fontSize: 10.6.sp,
-              fontWeight: FontWeight.w700,
+
+    return GestureDetector(
+      onTap: () {
+        final name = Uri.encodeComponent(item.name);
+        final type = item.type.isEmpty ? 'product' : item.type;
+        final target = Uri.encodeComponent(item.targetValue);
+        context
+            .push('/kategori/${item.id}?name=$name&type=$type&target=$target');
+      },
+      child: Container(
+        height: 84.h,
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.09),
+          borderRadius: BorderRadius.circular(9.r),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(_categoryIcon(item.icon), color: color, size: 27.sp),
+            SizedBox(height: 8.h),
+            Text(
+              item.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: AppTextStyles.caption.copyWith(
+                color: color,
+                fontSize: 10.6.sp,
+                fontWeight: FontWeight.w700,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -683,9 +884,9 @@ class _CategoryCard extends StatelessWidget {
 
 class _SectionHeader extends StatelessWidget {
   final String title;
-  final VoidCallback onSeeAll;
+  final VoidCallback? onSeeAll;
 
-  const _SectionHeader({required this.title, required this.onSeeAll});
+  const _SectionHeader({required this.title, this.onSeeAll});
 
   @override
   Widget build(BuildContext context) {
@@ -701,24 +902,25 @@ class _SectionHeader extends StatelessWidget {
             ),
           ),
         ),
-        InkWell(
-          onTap: onSeeAll,
-          borderRadius: BorderRadius.circular(99),
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 4.h),
-            child: Row(
-              children: [
-                Text(
-                  'Lihat Semua',
-                  style: AppTextStyles.link.copyWith(fontSize: 11.2.sp),
-                ),
-                SizedBox(width: 4.w),
-                Icon(Icons.chevron_right_rounded,
-                    color: AppColors.primaryPurple, size: 18.sp),
-              ],
+        if (onSeeAll != null)
+          InkWell(
+            onTap: onSeeAll,
+            borderRadius: BorderRadius.circular(99),
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 4.h),
+              child: Row(
+                children: [
+                  Text(
+                    'Lihat Semua',
+                    style: AppTextStyles.link.copyWith(fontSize: 11.2.sp),
+                  ),
+                  SizedBox(width: 4.w),
+                  Icon(Icons.chevron_right_rounded,
+                      color: AppColors.primaryPurple, size: 18.sp),
+                ],
+              ),
             ),
           ),
-        ),
       ],
     );
   }
@@ -901,57 +1103,63 @@ class _ServiceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 174.w,
-      padding: EdgeInsets.fromLTRB(14.w, 12.h, 8.w, 10.h),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF5F2FF),
-        borderRadius: BorderRadius.circular(9.r),
-        border: Border.all(color: const Color(0xFFE1D8FF)),
+    return InkWell(
+      borderRadius: BorderRadius.circular(9.r),
+      onTap: () => context.push(
+        '${RouteNames.bookingLayanan}?serviceId=${service.id}',
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  service.name.isEmpty ? 'Grooming' : service.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    color: const Color(0xFF172055),
-                    fontSize: 13.sp,
-                    height: 1.25,
-                    fontWeight: FontWeight.w800,
+      child: Container(
+        width: 174.w,
+        padding: EdgeInsets.fromLTRB(14.w, 12.h, 8.w, 10.h),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF5F2FF),
+          borderRadius: BorderRadius.circular(9.r),
+          border: Border.all(color: const Color(0xFFE1D8FF)),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    service.name.isEmpty ? 'Grooming' : service.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.bodyMedium.copyWith(
+                      color: const Color(0xFF172055),
+                      fontSize: 13.sp,
+                      height: 1.25,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
-                ),
-                SizedBox(height: 6.h),
-                Text(
-                  'Mulai ${_currency(service.startingPrice)}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.caption.copyWith(
-                    color: AppColors.primaryPurple,
-                    fontSize: 10.8.sp,
-                    fontWeight: FontWeight.w700,
+                  SizedBox(height: 6.h),
+                  Text(
+                    'Mulai ${_currency(service.startingPrice)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.caption.copyWith(
+                      color: AppColors.primaryPurple,
+                      fontSize: 10.8.sp,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          SizedBox(width: 8.w),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8.r),
-            child: _NetworkOrPlaceholderImage(
-              path: service.imagePath,
-              width: 58.w,
-              height: 74.h,
-              icon: Icons.content_cut_rounded,
+            SizedBox(width: 8.w),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8.r),
+              child: _NetworkOrPlaceholderImage(
+                path: service.imagePath,
+                width: 58.w,
+                height: 74.h,
+                icon: Icons.content_cut_rounded,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

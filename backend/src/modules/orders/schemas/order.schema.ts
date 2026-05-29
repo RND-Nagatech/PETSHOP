@@ -1,7 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
 
-export const orderPaymentMethods = ['cash', 'non_cash'] as const;
+export const orderPaymentMethods = ['cash', 'non_cash', 'qris', 'cod'] as const;
 export type OrderPaymentMethod = (typeof orderPaymentMethods)[number];
 
 export const orderStatuses = ['completed', 'draft', 'cancelled'] as const;
@@ -54,6 +54,9 @@ export class Order {
   @Prop({ default: 0, min: 0 })
   discount!: number;
 
+  @Prop({ default: 0, min: 0 })
+  shippingFee!: number;
+
   @Prop({ required: true, min: 0 })
   total!: number;
 
@@ -69,13 +72,30 @@ export class Order {
   @Prop({ trim: true, default: '' })
   notes!: string;
 
+  @Prop({
+    type: {
+      label: { type: String, default: '' },
+      receiverName: { type: String, default: '' },
+      receiverPhone: { type: String, default: '' },
+      address: { type: String, default: '' },
+      distanceKm: { type: Number, min: 0 },
+    },
+    default: undefined,
+  })
+  shippingAddress?: {
+    label?: string;
+    receiverName?: string;
+    receiverPhone?: string;
+    address?: string;
+    distanceKm?: number;
+  };
+
   @Prop({ enum: orderStatuses, default: 'completed' })
   status!: OrderStatus;
 }
 
 export type OrderDocument = HydratedDocument<Order>;
 export const OrderSchema = SchemaFactory.createForClass(Order);
-OrderSchema.index({ no_transaksi: 1 });
 OrderSchema.index({ customerId: 1 });
 OrderSchema.index({ status: 1 });
 OrderSchema.index({ createdAt: -1 });

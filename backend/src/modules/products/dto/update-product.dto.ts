@@ -35,12 +35,6 @@ export class UpdateProductDto {
   @Type(() => Number)
   @IsNumber()
   @Min(0)
-  stok?: number;
-
-  @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
-  @Min(0)
   stok_minimum?: number;
 
   @IsOptional()

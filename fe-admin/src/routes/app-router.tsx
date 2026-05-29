@@ -5,14 +5,18 @@ import { AdminLayout } from "../components/layout/admin-layout";
 import { GenericPage } from "../pages/generic-page";
 import { DashboardPage } from "../pages/dashboard-page";
 import { PosPage } from "../pages/pos-page";
+import { PesananPage } from "../pages/pesanan-page";
 import { BookingPage } from "../pages/booking-page";
 import { GroomingPage } from "../pages/grooming-page";
 import { GroomersPage } from "../pages/groomers-page";
 import { CustomerPetsPage } from "../pages/customer-pets-page";
 import { ProductsPage } from "../pages/products-page";
+import { PurchasesPage } from "../pages/purchases-page";
+import { SuppliersPage } from "../pages/suppliers-page";
 import { PromotionsPage } from "../pages/promotions-page";
 import { SettingsPage } from "../pages/settings-page";
 import { FinancialReportPage } from "../pages/financial-report-page";
+import { RemindersPage } from "../pages/reminders-page";
 import { useAuthStore } from "../store/auth-store";
 
 function Protected({ children }: { children: React.ReactElement }) {
@@ -40,7 +44,10 @@ export const router = createBrowserRouter([
       { path: "groomers", element: <GroomersPage /> },
       { path: "customers", element: <CustomerPetsPage /> },
       { path: "products", element: <ProductsPage /> },
+      { path: "suppliers", element: <SuppliersPage /> },
+      { path: "purchases", element: <PurchasesPage /> },
       { path: "orders", element: <PosPage /> },
+      { path: "pesanan", element: <PesananPage /> },
       {
         path: "memberships",
         element: <GenericPage titleKey="nav.memberships" />,
@@ -50,7 +57,7 @@ export const router = createBrowserRouter([
         path: "promotions",
         element: <PromotionsPage />,
       },
-      { path: "reminders", element: <GenericPage titleKey="nav.reminders" /> },
+      { path: "reminders", element: <RemindersPage /> },
       {
         path: "notifications",
         element: <GenericPage titleKey="nav.notifications" />,

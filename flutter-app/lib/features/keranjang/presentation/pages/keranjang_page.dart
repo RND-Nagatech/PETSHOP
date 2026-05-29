@@ -26,7 +26,7 @@ class KeranjangPage extends StatelessWidget {
     return BlocProvider(
       create: (_) => getIt<KeranjangBloc>()..add(const KeranjangRequested()),
       child: Scaffold(
-        backgroundColor: const Color(0xFFFBFAFF),
+        backgroundColor: Colors.white,
         bottomNavigationBar: BlocBuilder<KeranjangBloc, KeranjangState>(
           builder: (context, state) {
             return PawCareBottomNavigation(
@@ -53,97 +53,96 @@ class _KeranjangBody extends StatelessWidget {
   Widget build(BuildContext context) {
     return SafeArea(
       bottom: false,
-      child: BlocConsumer<KeranjangBloc, KeranjangState>(
-        listener: (context, state) {
-          if (state is KeranjangError) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(state.message)),
-            );
-          }
-        },
-        builder: (context, state) {
-          final cart = state.keranjang;
-          final isLoading =
-              state is KeranjangLoading || state is KeranjangInitial;
+      child: ColoredBox(
+        color: const Color(0xFFFBFAFF),
+        child: BlocConsumer<KeranjangBloc, KeranjangState>(
+          listener: (context, state) {
+            if (state is KeranjangError) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(state.message)),
+              );
+            }
+          },
+          builder: (context, state) {
+            final cart = state.keranjang;
+            final isLoading =
+                state is KeranjangLoading || state is KeranjangInitial;
 
-          return RefreshIndicator(
-            color: AppColors.primaryPurple,
-            onRefresh: () async {
-              context.read<KeranjangBloc>().add(const KeranjangRequested());
-            },
-            child: CustomScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              slivers: [
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(18.w, 14.h, 18.w, 16.h),
-                    child: _Header(cart: cart),
+            return RefreshIndicator(
+              color: AppColors.primaryPurple,
+              onRefresh: () async {
+                context.read<KeranjangBloc>().add(const KeranjangRequested());
+              },
+              child: CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(18.w, 14.h, 18.w, 16.h),
+                      child: _Header(cart: cart),
+                    ),
                   ),
-                ),
-                if (isLoading)
-                  const SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: Center(
-                      child: CircularProgressIndicator(
-                        color: AppColors.primaryPurple,
+                  if (isLoading)
+                    const SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Center(
+                        child: CircularProgressIndicator(
+                          color: AppColors.primaryPurple,
+                        ),
+                      ),
+                    )
+                  else if (cart.items.isEmpty)
+                    const SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: _EmptyCart(),
+                    )
+                  else ...[
+                    SliverPadding(
+                      padding: EdgeInsets.symmetric(horizontal: 18.w),
+                      sliver: SliverList.separated(
+                        itemCount: cart.items.length + 1,
+                        separatorBuilder: (_, __) => SizedBox(height: 12.h),
+                        itemBuilder: (context, index) {
+                          if (index < cart.items.length) {
+                            final item = cart.items[index];
+                            return _CartItemCard(item: item);
+                          }
+                          return _SummaryCard(cart: cart);
+                        },
                       ),
                     ),
-                  )
-                else if (cart.items.isEmpty)
-                  const SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: _EmptyCart(),
-                  )
-                else ...[
-                  SliverPadding(
-                    padding: EdgeInsets.symmetric(horizontal: 18.w),
-                    sliver: SliverList.separated(
-                      itemCount: cart.items.length + 3,
-                      separatorBuilder: (_, __) => SizedBox(height: 12.h),
-                      itemBuilder: (context, index) {
-                        if (index == 0) return const _FreeShippingCard();
-                        if (index <= cart.items.length) {
-                          final item = cart.items[index - 1];
-                          return _CartItemCard(item: item);
-                        }
-                        if (index == cart.items.length + 1) {
-                          return const _VoucherCard();
-                        }
-                        return _SummaryCard(cart: cart);
-                      },
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(18.w, 18.h, 18.w, 9.h),
+                        child: _CheckoutButton(cart: cart),
+                      ),
                     ),
-                  ),
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(18.w, 18.h, 18.w, 9.h),
-                      child: _CheckoutButton(cart: cart),
-                    ),
-                  ),
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: EdgeInsets.only(bottom: 18.h),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.verified_user_outlined,
-                              color: const Color(0xFF66709A), size: 16.sp),
-                          SizedBox(width: 6.w),
-                          Text(
-                            'Belanja aman dan terpercaya',
-                            style: AppTextStyles.caption.copyWith(
-                              color: const Color(0xFF66709A),
-                              fontSize: 12.sp,
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.only(bottom: 18.h),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.verified_user_outlined,
+                                color: const Color(0xFF66709A), size: 16.sp),
+                            SizedBox(width: 6.w),
+                            Text(
+                              'Belanja aman dan terpercaya',
+                              style: AppTextStyles.caption.copyWith(
+                                color: const Color(0xFF66709A),
+                                fontSize: 12.sp,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
-            ),
-          );
-        },
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -182,24 +181,7 @@ class _Header extends StatelessWidget {
             ],
           ),
         ),
-        TextButton(
-          onPressed: () {},
-          style: TextButton.styleFrom(
-            backgroundColor: AppColors.softPurple.withValues(alpha: 0.56),
-            foregroundColor: AppColors.primaryPurple,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12.r),
-            ),
-            padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 10.h),
-          ),
-          child: Text(
-            'Ubah',
-            style: AppTextStyles.bodySmall.copyWith(
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ),
-        SizedBox(width: 10.w),
+        SizedBox(width: 8.w),
         IconButton(
           onPressed: cart.items.isEmpty
               ? null
@@ -220,49 +202,7 @@ class _Header extends StatelessWidget {
   }
 }
 
-class _FreeShippingCard extends StatelessWidget {
-  const _FreeShippingCard();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.all(14.w),
-      decoration: BoxDecoration(
-        color: AppColors.softPurple.withValues(alpha: 0.25),
-        borderRadius: BorderRadius.circular(12.r),
-        border: Border.all(color: const Color(0xFFDCD5FF)),
-      ),
-      child: Row(
-        children: [
-          const _SoftIcon(icon: Icons.local_shipping_outlined),
-          SizedBox(width: 12.w),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Yay! Kamu mendapatkan gratis ongkir',
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: const Color(0xFF111827),
-                  ),
-                ),
-                SizedBox(height: 4.h),
-                Text(
-                  'Belanja lagi Rp 0 untuk menikmati gratis ongkir',
-                  style: AppTextStyles.bodySmall.copyWith(
-                    color: const Color(0xFF172055),
-                    fontSize: 12.sp,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
+// Free shipping promo removed per design: keep component removed.
 
 class _CartItemCard extends StatelessWidget {
   final KeranjangItem item;
@@ -273,7 +213,7 @@ class _CartItemCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final imageUrl = AppConstants.publicAssetUrl(item.imagePath);
     return Container(
-      padding: EdgeInsets.all(12.w),
+      padding: EdgeInsets.all(10.w),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(13.r),
@@ -315,12 +255,12 @@ class _CartItemCard extends StatelessWidget {
                   : null,
             ),
           ),
-          SizedBox(width: 11.w),
+          SizedBox(width: 6.w),
           ClipRRect(
-            borderRadius: BorderRadius.circular(12.r),
+            borderRadius: BorderRadius.circular(9.r),
             child: Container(
-              width: 82.w,
-              height: 96.h,
+              width: 64.w,
+              height: 76.h,
               color: const Color(0xFFF5F3FF),
               child: imageUrl.isEmpty
                   ? Icon(Icons.inventory_2_outlined,
@@ -336,7 +276,7 @@ class _CartItemCard extends StatelessWidget {
                     ),
             ),
           ),
-          SizedBox(width: 11.w),
+          SizedBox(width: 6.w),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -399,27 +339,27 @@ class _CartItemCard extends StatelessWidget {
                     ),
                   ),
                 ),
-                SizedBox(height: 10.h),
+                SizedBox(height: 6.h),
                 Row(
                   children: [
                     Expanded(
-                      flex: 9,
+                      flex: 6,
                       child: Text(
                         _currency(item.price),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AppTextStyles.bodyMedium.copyWith(
                           color: AppColors.primaryPurple,
-                          fontSize: 13.5.sp,
-                          fontWeight: FontWeight.w900,
+                          fontSize: 12.sp,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
                     ),
-                    SizedBox(width: 7.w),
+                    SizedBox(width: 6.w),
                     _QtyStepper(item: item),
-                    SizedBox(width: 7.w),
+                    SizedBox(width: 6.w),
                     Expanded(
-                      flex: 10,
+                      flex: 7,
                       child: Text(
                         _currency(item.subtotal),
                         maxLines: 1,
@@ -427,7 +367,7 @@ class _CartItemCard extends StatelessWidget {
                         textAlign: TextAlign.right,
                         style: AppTextStyles.bodyMedium.copyWith(
                           color: AppColors.primaryPurple,
-                          fontSize: 13.5.sp,
+                          fontSize: 12.sp,
                           fontWeight: FontWeight.w900,
                         ),
                       ),
@@ -451,10 +391,10 @@ class _QtyStepper extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 30.h,
+      height: 26.h,
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(9.r),
+        borderRadius: BorderRadius.circular(8.r),
         border: Border.all(color: const Color(0xFFD8DDEF)),
       ),
       child: Row(
@@ -471,7 +411,7 @@ class _QtyStepper extends StatelessWidget {
                     ),
           ),
           SizedBox(
-            width: 26.w,
+            width: 20.w,
             child: Text(
               '${item.qty}',
               textAlign: TextAlign.center,
@@ -510,67 +450,14 @@ class _QtyButton extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(9.r),
       child: SizedBox(
-        width: 27.w,
-        height: 30.h,
+        width: 20.w,
+        height: 26.h,
         child: Icon(
           icon,
-          size: 16.sp,
+          size: 15.sp,
           color:
               onTap == null ? const Color(0xFFB6BCD2) : const Color(0xFF172055),
         ),
-      ),
-    );
-  }
-}
-
-class _VoucherCard extends StatelessWidget {
-  const _VoucherCard();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.all(14.w),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(13.r),
-        border: Border.all(color: const Color(0xFFE1E5F2)),
-      ),
-      child: Row(
-        children: [
-          const _SoftIcon(icon: Icons.local_activity_rounded),
-          SizedBox(width: 11.w),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Punya kode voucher?',
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    color: const Color(0xFF111827),
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                SizedBox(height: 4.h),
-                Text(
-                  'Gunakan voucher untuk dapatkan diskon',
-                  style: AppTextStyles.bodySmall.copyWith(
-                    color: const Color(0xFF172055),
-                    fontSize: 12.sp,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Text(
-            'Gunakan',
-            style: AppTextStyles.bodySmall.copyWith(
-              color: AppColors.primaryPurple,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          Icon(Icons.chevron_right_rounded,
-              color: AppColors.primaryPurple, size: 20.sp),
-        ],
       ),
     );
   }
@@ -704,7 +591,9 @@ class _CheckoutButton extends StatelessWidget {
       width: double.infinity,
       height: 52.h,
       child: ElevatedButton(
-        onPressed: cart.selectedItems == 0 ? null : () {},
+        onPressed: cart.selectedItems == 0
+            ? null
+            : () => context.push(RouteNames.checkout),
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.primaryPurple,
           disabledBackgroundColor: const Color(0xFFD8DDEF),
@@ -724,25 +613,6 @@ class _CheckoutButton extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _SoftIcon extends StatelessWidget {
-  final IconData icon;
-
-  const _SoftIcon({required this.icon});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 42.w,
-      height: 42.w,
-      decoration: const BoxDecoration(
-        color: AppColors.softPurple,
-        shape: BoxShape.circle,
-      ),
-      child: Icon(icon, color: AppColors.primaryPurple, size: 22.sp),
     );
   }
 }

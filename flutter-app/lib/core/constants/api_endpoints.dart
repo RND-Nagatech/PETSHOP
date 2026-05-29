@@ -13,6 +13,26 @@ class ApiEndpoints {
   // Mobile Home
   static const String mobileHome = '/mobile/home';
   static const String mobileCategories = '/mobile/categories';
+  static const String mobileCheckout = '/mobile/checkout';
+  static const String mobileBookingOptions = '/mobile/booking-options';
+  static const String mobileBookings = '/mobile/bookings';
+  static String mobileBookingDetail(String id) => '/mobile/bookings/$id';
+  static String mobileBookingPaymentProof(String id) =>
+      '/mobile/bookings/$id/payment-proof';
+  static const String mobilePesanan = '/mobile/pesanan';
+  static String mobilePesananDetail(String id) => '/mobile/pesanan/$id';
+  static String mobilePesananPaymentProof(String id) =>
+      '/mobile/pesanan/$id/payment-proof';
+  static const String mobileAccount = '/mobile/account';
+  static const String mobileAccountProfile = '/mobile/account/profile';
+  static const String mobileAccountAddress = '/mobile/account/address';
+  static const String mobileAccountAddresses = '/mobile/account/addresses';
+  static String mobileAccountAddressItem(String id) =>
+      '/mobile/account/addresses/$id';
+  static String mobileAccountAddressPrimary(String id) =>
+      '/mobile/account/addresses/$id/primary';
+  static const String mobileAccountPets = '/mobile/account/pets';
+  static String mobileAccountPet(String id) => '/mobile/account/pets/$id';
 
   // Banners
   static const String banners = '/banners';

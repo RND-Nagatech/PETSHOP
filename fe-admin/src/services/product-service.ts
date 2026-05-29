@@ -12,7 +12,7 @@ export type ProductStatus = "active" | "inactive";
 export type ProductStockStatus = "Tersedia" | "Stok Rendah" | "Habis";
 
 export interface ProductStockHistory {
-  type: "initial" | "adjustment" | "sale" | "restock";
+  type: "initial" | "adjustment" | "sale" | "restock" | "purchase";
   qtyBefore: number;
   qtyAfter: number;
   delta: number;
@@ -94,19 +94,5 @@ export async function updateProduct(
 
 export async function deleteProduct(id: string) {
   const response = await api.delete(`/products/${id}`);
-  return response.data.data as ProductItem;
-}
-
-export interface AdjustStockPayload {
-  type: "add" | "subtract";
-  qty: number;
-  note?: string;
-}
-
-export async function adjustProductStock(
-  id: string,
-  payload: AdjustStockPayload,
-) {
-  const response = await api.patch(`/products/${id}/stock`, payload);
   return response.data.data as ProductItem;
 }

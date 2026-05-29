@@ -17,7 +17,12 @@ export type ProductUnit = (typeof productUnits)[number];
 export const productStatuses = ['active', 'inactive'] as const;
 export type ProductStatus = (typeof productStatuses)[number];
 
-export type StockMovementType = 'initial' | 'adjustment' | 'sale' | 'restock';
+export type StockMovementType =
+  | 'initial'
+  | 'adjustment'
+  | 'sale'
+  | 'restock'
+  | 'purchase';
 
 export interface ProductStockHistory {
   type: StockMovementType;

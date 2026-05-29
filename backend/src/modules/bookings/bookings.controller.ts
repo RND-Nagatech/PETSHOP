@@ -20,7 +20,7 @@ import { AddBookingPaymentDto } from './dto/add-booking-payment.dto';
 @Controller('bookings')
 @UseGuards(JwtAuthGuard)
 export class BookingsController {
-  constructor(private readonly bookingsService: BookingsService) { }
+  constructor(private readonly bookingsService: BookingsService) {}
 
   @Get()
   async findAll(@Query() query: ListBookingsDto) {

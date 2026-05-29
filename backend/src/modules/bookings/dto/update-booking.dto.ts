@@ -1,13 +1,19 @@
 import {
+  IsArray,
   IsDateString,
+  IsIn,
   IsInt,
   IsMongoId,
   IsNumber,
   IsOptional,
   IsString,
   Min,
+  ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { BookingServiceSelectionDto } from './create-booking.dto';
+import { bookingDeliveryStatuses } from '../schemas/booking.schema';
+import type { BookingDeliveryStatus } from '../schemas/booking.schema';
 
 export class UpdateBookingDto {
   @IsOptional()
@@ -33,6 +39,12 @@ export class UpdateBookingDto {
   @IsOptional()
   @IsString()
   ownerPhone?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => BookingServiceSelectionDto)
+  services?: BookingServiceSelectionDto[];
 
   @IsOptional()
   @IsMongoId()
@@ -73,6 +85,10 @@ export class UpdateBookingDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @IsOptional()
+  @IsIn(bookingDeliveryStatuses)
+  deliveryStatus?: BookingDeliveryStatus;
 
   @IsOptional()
   @Type(() => Number)

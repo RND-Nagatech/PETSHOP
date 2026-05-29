@@ -4,8 +4,12 @@ import 'package:injectable/injectable.dart';
 import 'package:pawcare/features/auth/presentation/pages/login_page.dart';
 import 'package:pawcare/features/auth/presentation/pages/register_page.dart';
 import 'package:pawcare/features/home/presentation/pages/home_page.dart';
+import 'package:pawcare/features/booking_layanan/presentation/pages/booking_layanan_page.dart';
 import 'package:pawcare/features/kategori/presentation/pages/category_detail_page.dart';
+import 'package:pawcare/features/checkout/presentation/pages/checkout_page.dart';
 import 'package:pawcare/features/keranjang/presentation/pages/keranjang_page.dart';
+import 'package:pawcare/features/lihat_booking/presentation/pages/lihat_booking_page.dart';
+import 'package:pawcare/features/pesanan/presentation/pages/pesanan_page.dart';
 import 'package:pawcare/core/router/route_names.dart';
 
 @singleton
@@ -52,6 +56,49 @@ class AppRouter {
             context: context,
             state: state,
             child: const KeranjangPage(),
+            slideFromRight: true,
+          ),
+        ),
+        GoRoute(
+          path: RouteNames.checkout,
+          name: RouteNames.checkout,
+          pageBuilder: (context, state) => _buildPageWithTransition(
+            context: context,
+            state: state,
+            child: const CheckoutPage(),
+            slideFromRight: true,
+          ),
+        ),
+        GoRoute(
+          path: RouteNames.orders,
+          name: RouteNames.orders,
+          pageBuilder: (context, state) => _buildPageWithTransition(
+            context: context,
+            state: state,
+            child: const PesananPage(),
+            slideFromRight: true,
+          ),
+        ),
+        GoRoute(
+          path: RouteNames.bookingLayanan,
+          name: RouteNames.bookingLayanan,
+          pageBuilder: (context, state) {
+            final serviceId = state.uri.queryParameters['serviceId'];
+            return _buildPageWithTransition(
+              context: context,
+              state: state,
+              child: BookingLayananPage(initialServiceId: serviceId),
+              slideFromRight: true,
+            );
+          },
+        ),
+        GoRoute(
+          path: RouteNames.lihatBooking,
+          name: RouteNames.lihatBooking,
+          pageBuilder: (context, state) => _buildPageWithTransition(
+            context: context,
+            state: state,
+            child: const LihatBookingPage(),
             slideFromRight: true,
           ),
         ),

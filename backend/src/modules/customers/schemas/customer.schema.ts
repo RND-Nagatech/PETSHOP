@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument } from 'mongoose';
+import { HydratedDocument, Types } from 'mongoose';
 
 export const customerSources = ['admin', 'mobile_app', 'import'] as const;
 export type CustomerSource = (typeof customerSources)[number];
@@ -9,8 +9,44 @@ export type CustomerStatus = (typeof customerStatuses)[number];
 
 export type CustomerDocument = HydratedDocument<Customer>;
 
+@Schema({ _id: true, versionKey: false })
+export class CustomerAddress {
+  @Prop({ trim: true, default: 'Rumah' })
+  label!: string;
+
+  @Prop({ required: true, trim: true })
+  address!: string;
+
+  @Prop({ trim: true, default: '' })
+  notes!: string;
+
+  @Prop({ type: Number })
+  latitude?: number;
+
+  @Prop({ type: Number })
+  longitude?: number;
+
+  @Prop({ type: Number, min: 0 })
+  distance_km?: number;
+
+  @Prop({ type: Boolean, default: false })
+  is_primary!: boolean;
+
+  @Prop({ type: Date, default: Date.now })
+  createdAt!: Date;
+
+  @Prop({ type: Date, default: Date.now })
+  updatedAt!: Date;
+}
+
+export const CustomerAddressSchema =
+  SchemaFactory.createForClass(CustomerAddress);
+
 @Schema({ collection: 'mst_customers', timestamps: true, versionKey: false })
 export class Customer {
+  @Prop({ type: Types.ObjectId, ref: 'User', index: true, sparse: true })
+  userId?: Types.ObjectId;
+
   @Prop({ required: true, unique: true, trim: true })
   kode_customer!: string;
 
@@ -25,6 +61,15 @@ export class Customer {
 
   @Prop({ trim: true, default: '' })
   alamat!: string;
+
+  @Prop({ trim: true, default: '' })
+  address_label!: string;
+
+  @Prop({ min: 0 })
+  address_distance_km?: number;
+
+  @Prop({ type: [CustomerAddressSchema], default: [] })
+  address_book!: CustomerAddress[];
 
   @Prop({ enum: customerSources, default: 'admin', index: true })
   source!: CustomerSource;

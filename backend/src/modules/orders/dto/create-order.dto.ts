@@ -20,6 +20,29 @@ class OrderItemDto {
   qty!: number;
 }
 
+class OrderShippingAddressDto {
+  @IsOptional()
+  @IsString()
+  label?: string;
+
+  @IsOptional()
+  @IsString()
+  receiverName?: string;
+
+  @IsOptional()
+  @IsString()
+  receiverPhone?: string;
+
+  @IsOptional()
+  @IsString()
+  address?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  distanceKm?: number;
+}
+
 export class CreateOrderDto {
   @IsOptional()
   @IsMongoId()
@@ -47,8 +70,8 @@ export class CreateOrderDto {
   @Min(0)
   discount?: number;
 
-  @IsEnum(['cash', 'non_cash'])
-  paymentMethod!: 'cash' | 'non_cash';
+  @IsEnum(['cash', 'non_cash', 'qris', 'cod'])
+  paymentMethod!: 'cash' | 'non_cash' | 'qris' | 'cod';
 
   @IsOptional()
   @IsNumber()
@@ -58,6 +81,16 @@ export class CreateOrderDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  shippingFee?: number;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => OrderShippingAddressDto)
+  shippingAddress?: OrderShippingAddressDto;
 
   @IsOptional()
   @IsEnum(['completed', 'draft'])

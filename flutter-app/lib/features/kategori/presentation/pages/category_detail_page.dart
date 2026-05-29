@@ -5,11 +5,13 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pawcare/core/constants/app_constants.dart';
 import 'package:pawcare/core/injector.dart';
+import 'package:pawcare/core/router/route_names.dart';
 import 'package:pawcare/core/theme/app_colors.dart';
 import 'package:pawcare/core/theme/app_text_styles.dart';
 import 'package:pawcare/features/kategori/domain/entities/kategori.dart';
 import 'package:pawcare/features/kategori/presentation/bloc/kategori_bloc.dart';
 import 'package:pawcare/features/keranjang/presentation/bloc/keranjang_bloc.dart';
+import 'package:pawcare/features/keranjang/domain/entities/keranjang.dart';
 
 class CategoryDetailPage extends StatefulWidget {
   final String categoryId;
@@ -162,112 +164,119 @@ class _CategoryDetailPageState extends State<CategoryDetailPage>
           }
         },
         child: Scaffold(
-          backgroundColor: const Color(0xFFFBFAFF),
+          backgroundColor: Colors.white,
           body: SafeArea(
             bottom: false,
-            child: BlocBuilder<KategoriBloc, KategoriState>(
-              builder: (context, state) {
-                final isLoading = state is CategoryDetailLoading ||
-                    state is KategoriInitial ||
-                    state is KategoriLoading;
-                final data = state is CategoryDetailLoaded
-                    ? state.data
-                    : CategoryDetailData.empty(
-                        categoryId: widget.categoryId,
-                        categoryName: widget.categoryName,
-                        categoryType: widget.categoryType,
-                      );
-
-                return Column(
-                  children: [
-                    BlocBuilder<KeranjangBloc, KeranjangState>(
-                      builder: (context, cartState) {
-                        return _CategoryDetailHeader(
+            child: ColoredBox(
+              color: const Color(0xFFFBFAFF),
+              child: BlocBuilder<KategoriBloc, KategoriState>(
+                builder: (context, state) {
+                  final isLoading = state is CategoryDetailLoading ||
+                      state is KategoriInitial ||
+                      state is KategoriLoading;
+                  final data = state is CategoryDetailLoaded
+                      ? state.data
+                      : CategoryDetailData.empty(
+                          categoryId: widget.categoryId,
                           categoryName: widget.categoryName,
-                          cartCount: cartState.keranjang.totalItems,
+                          categoryType: widget.categoryType,
                         );
-                      },
-                    ),
-                    Expanded(
-                      child: RefreshIndicator(
-                        color: AppColors.primaryPurple,
-                        onRefresh: () async => _load(context),
-                        child: CustomScrollView(
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          slivers: [
-                            SliverToBoxAdapter(
-                              child: Padding(
-                                padding:
-                                    EdgeInsets.fromLTRB(18.w, 18.h, 18.w, 0),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    _SearchBox(
-                                      controller: _searchController,
-                                      hintText: widget.categoryType == 'product'
-                                          ? 'Cari produk ${widget.categoryName.toLowerCase()}...'
-                                          : 'Cari layanan ${widget.categoryName.toLowerCase()}...',
-                                      onSubmitted: (value) => _load(
-                                        context,
-                                        search: value,
-                                        searched: true,
+
+                  return Column(
+                    children: [
+                      BlocBuilder<KeranjangBloc, KeranjangState>(
+                        builder: (context, cartState) {
+                          return _CategoryDetailHeader(
+                            categoryName: widget.categoryName,
+                            cartCount: cartState.keranjang.totalItems,
+                          );
+                        },
+                      ),
+                      Expanded(
+                        child: RefreshIndicator(
+                          color: AppColors.primaryPurple,
+                          onRefresh: () async => _load(context),
+                          child: CustomScrollView(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            slivers: [
+                              SliverToBoxAdapter(
+                                child: Padding(
+                                  padding:
+                                      EdgeInsets.fromLTRB(18.w, 18.h, 18.w, 0),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      _SearchBox(
+                                        controller: _searchController,
+                                        hintText: widget.categoryType ==
+                                                'product'
+                                            ? 'Cari produk ${widget.categoryName.toLowerCase()}...'
+                                            : 'Cari layanan ${widget.categoryName.toLowerCase()}...',
+                                        onSubmitted: (value) => _load(
+                                          context,
+                                          search: value,
+                                          searched: true,
+                                        ),
                                       ),
-                                    ),
-                                    SizedBox(height: 18.h),
-                                    _ResultSummary(
-                                      title: widget.categoryName,
-                                      total: widget.categoryType == 'product'
-                                          ? data.products.length
-                                          : data.services.length,
-                                      type: widget.categoryType,
-                                    ),
-                                    SizedBox(height: 20.h),
-                                    if (state is CategoryDetailError)
-                                      _ErrorCard(
-                                        message: state.message,
-                                        onRetry: () => _load(context),
+                                      SizedBox(height: 18.h),
+                                      _ResultSummary(
+                                        title: widget.categoryName,
+                                        total: widget.categoryType == 'product'
+                                            ? data.products.length
+                                            : data.services.length,
+                                        type: widget.categoryType,
                                       ),
-                                  ],
+                                      SizedBox(height: 20.h),
+                                      if (state is CategoryDetailError)
+                                        _ErrorCard(
+                                          message: state.message,
+                                          onRetry: () => _load(context),
+                                        ),
+                                    ],
+                                  ),
                                 ),
                               ),
-                            ),
-                            if (state is! CategoryDetailError)
-                              SliverPadding(
-                                padding: EdgeInsets.symmetric(horizontal: 18.w),
-                                sliver: isLoading
-                                    ? _LoadingGrid(type: widget.categoryType)
-                                    : widget.categoryType == 'product'
-                                        ? _ProductGrid(
-                                            products: data.products,
-                                            onAddToCart:
-                                                (productId, position) async {
-                                              context.read<KeranjangBloc>().add(
-                                                    KeranjangItemAdded(
-                                                        productId),
-                                                  );
-                                              await _runFlyToCart(
-                                                position,
-                                                Icons.shopping_bag_rounded,
-                                              );
-                                            },
-                                          )
-                                        : _ServiceList(
-                                            services: data.services,
-                                            onBookService: (position) =>
-                                                _runFlyToCart(
-                                              position,
-                                              Icons.event_available_rounded,
+                              if (state is! CategoryDetailError)
+                                SliverPadding(
+                                  padding:
+                                      EdgeInsets.symmetric(horizontal: 18.w),
+                                  sliver: isLoading
+                                      ? _LoadingGrid(type: widget.categoryType)
+                                      : widget.categoryType == 'product'
+                                          ? _ProductGrid(
+                                              products: data.products,
+                                              onAddToCart:
+                                                  (productId, position) async {
+                                                context
+                                                    .read<KeranjangBloc>()
+                                                    .add(
+                                                      KeranjangItemAdded(
+                                                          productId),
+                                                    );
+                                                await _runFlyToCart(
+                                                  position,
+                                                  Icons.shopping_bag_rounded,
+                                                );
+                                              },
+                                            )
+                                          : _ServiceList(
+                                              services: data.services,
+                                              onBookService: (serviceId) =>
+                                                  context.push(
+                                                '${RouteNames.bookingLayanan}?serviceId=$serviceId',
+                                              ),
                                             ),
-                                          ),
-                              ),
-                            SliverToBoxAdapter(child: SizedBox(height: 24.h)),
-                          ],
+                                ),
+                              SliverToBoxAdapter(child: SizedBox(height: 24.h)),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                  ],
-                );
-              },
+                    ],
+                  );
+                },
+              ),
             ),
           ),
         ),
@@ -379,19 +388,14 @@ class _SearchBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return SizedBox(
       height: 52.h,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(13.r),
-        border: Border.all(color: const Color(0xFFD8DDEF), width: 1.1),
-      ),
       child: Row(
         children: [
-          SizedBox(width: 16.w),
+          SizedBox(width: 8.w),
           Icon(Icons.search_rounded,
-              color: const Color(0xFF66709A), size: 24.sp),
-          SizedBox(width: 12.w),
+              color: const Color(0xFF66709A), size: 22.sp),
+          SizedBox(width: 10.w),
           Expanded(
             child: TextField(
               controller: controller,
@@ -404,7 +408,10 @@ class _SearchBox extends StatelessWidget {
                   fontSize: 14.sp,
                 ),
                 border: InputBorder.none,
-                contentPadding: EdgeInsets.zero,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                // give vertical padding so field doesn't appear tiny when focused
+                contentPadding: EdgeInsets.symmetric(vertical: 12.h),
               ),
             ),
           ),
@@ -577,33 +584,123 @@ class _ProductCard extends StatelessWidget {
                     ),
                   ),
                   const Spacer(),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          _currency(product.price),
-                          style: AppTextStyles.bodyMedium.copyWith(
-                            color: AppColors.primaryPurple,
-                            fontSize: 14.sp,
-                            fontWeight: FontWeight.w800,
+                  BlocBuilder<KeranjangBloc, KeranjangState>(
+                    builder: (context, cartState) {
+                      final cart = cartState.keranjang;
+                      KeranjangItem? existing;
+                      try {
+                        existing = cart.items
+                            .firstWhere((it) => it.productId == product.id);
+                      } catch (_) {
+                        existing = null;
+                      }
+
+                      if (existing != null) {
+                        // show qty controls when product already in cart
+                        return Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                _currency(product.price),
+                                style: AppTextStyles.bodyMedium.copyWith(
+                                  color: AppColors.primaryPurple,
+                                  fontSize: 14.sp,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            Container(
+                              height: 30.h,
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(9.r),
+                                border:
+                                    Border.all(color: const Color(0xFFD8DDEF)),
+                              ),
+                              child: Row(
+                                children: [
+                                  InkWell(
+                                    onTap: existing.qty <= 1
+                                        ? null
+                                        : () =>
+                                            context.read<KeranjangBloc>().add(
+                                                  KeranjangItemQtyChanged(
+                                                      productId: product.id,
+                                                      qty: existing!.qty - 1),
+                                                ),
+                                    child: SizedBox(
+                                      width: 28.w,
+                                      child: Icon(Icons.remove_rounded,
+                                          size: 16.sp,
+                                          color: existing.qty <= 1
+                                              ? const Color(0xFFB6BCD2)
+                                              : const Color(0xFF172055)),
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: 26.w,
+                                    child: Text(
+                                      '${existing.qty}',
+                                      textAlign: TextAlign.center,
+                                      style: AppTextStyles.bodySmall.copyWith(
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                  InkWell(
+                                    onTap: existing.qty >= product.stock
+                                        ? null
+                                        : () =>
+                                            context.read<KeranjangBloc>().add(
+                                                  KeranjangItemQtyChanged(
+                                                      productId: product.id,
+                                                      qty: existing!.qty + 1),
+                                                ),
+                                    child: SizedBox(
+                                      width: 28.w,
+                                      child: Icon(Icons.add_rounded,
+                                          size: 16.sp,
+                                          color: existing.qty >= product.stock
+                                              ? const Color(0xFFB6BCD2)
+                                              : const Color(0xFF172055)),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        );
+                      }
+
+                      return Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              _currency(product.price),
+                              style: AppTextStyles.bodyMedium.copyWith(
+                                color: AppColors.primaryPurple,
+                                fontSize: 14.sp,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                      GestureDetector(
-                        onTapUp: (details) =>
-                            onAddToCart(product.id, details.globalPosition),
-                        child: Container(
-                          width: 32.w,
-                          height: 32.w,
-                          decoration: BoxDecoration(
-                            color: AppColors.primaryPurple,
-                            borderRadius: BorderRadius.circular(10.r),
+                          GestureDetector(
+                            onTapUp: (details) =>
+                                onAddToCart(product.id, details.globalPosition),
+                            child: Container(
+                              width: 32.w,
+                              height: 32.w,
+                              decoration: BoxDecoration(
+                                color: AppColors.primaryPurple,
+                                borderRadius: BorderRadius.circular(10.r),
+                              ),
+                              child: Icon(Icons.add_rounded,
+                                  color: Colors.white, size: 20.sp),
+                            ),
                           ),
-                          child: Icon(Icons.add_rounded,
-                              color: Colors.white, size: 20.sp),
-                        ),
-                      ),
-                    ],
+                        ],
+                      );
+                    },
                   ),
                 ],
               ),
@@ -617,7 +714,7 @@ class _ProductCard extends StatelessWidget {
 
 class _ServiceList extends StatelessWidget {
   final List<CategoryService> services;
-  final Future<void> Function(Offset startPosition) onBookService;
+  final void Function(String serviceId) onBookService;
 
   const _ServiceList({required this.services, required this.onBookService});
 
@@ -646,7 +743,7 @@ class _ServiceList extends StatelessWidget {
 
 class _ServiceCard extends StatelessWidget {
   final CategoryService service;
-  final Future<void> Function(Offset startPosition) onBookService;
+  final void Function(String serviceId) onBookService;
 
   const _ServiceCard({required this.service, required this.onBookService});
 
@@ -748,8 +845,7 @@ class _ServiceCard extends StatelessWidget {
                         ),
                       ),
                       GestureDetector(
-                        onTapUp: (details) =>
-                            onBookService(details.globalPosition),
+                        onTap: () => onBookService(service.id),
                         child: Container(
                           padding: EdgeInsets.symmetric(
                               horizontal: 14.w, vertical: 8.h),

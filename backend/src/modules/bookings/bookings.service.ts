@@ -23,6 +23,7 @@ import {
   GroomingServiceDocument,
 } from '../groomings/schemas/grooming-service.schema';
 import { Pet, PetDocument } from '../pets/schemas/pet.schema';
+import { NotificationsService } from '../notifications/notifications.service';
 
 const DEFAULT_DURATION_MINUTES = 90;
 
@@ -32,6 +33,14 @@ type PricingInput = {
   petWeightKg?: number;
   selectedPriceRuleLabel?: string;
   selectedPriceRuleIndex?: number;
+};
+
+type ResolvedBookingPricing = {
+  service: string;
+  serviceSnapshot: BookingServiceSnapshot;
+  services: BookingServiceSnapshot[];
+  totalPrice: number;
+  totalDurationMinutes: number;
 };
 
 type BookingWithTimestamps = TtBooking & {
@@ -52,14 +61,15 @@ export class BookingsService {
     private readonly petModel: Model<PetDocument>,
     private readonly auditService: AuditService,
     private readonly eventsGateway: EventsGateway,
-  ) { }
+    private readonly notificationsService: NotificationsService,
+  ) {}
 
   async create(dto: CreateBookingDto, actorId?: string) {
     const bookingAt = new Date(dto.bookingAt);
-    const pricing = await this.resolvePricing(dto);
+    const pricing = await this.resolveBookingPricing(dto);
     const estimatedEndAt = dto.estimatedEndAt
       ? new Date(dto.estimatedEndAt)
-      : new Date(bookingAt.getTime() + pricing.durationMinutes * 60_000);
+      : new Date(bookingAt.getTime() + pricing.totalDurationMinutes * 60_000);
 
     const booking = await this.bookingModel.create({
       customerId: dto.customerId,
@@ -68,14 +78,15 @@ export class BookingsService {
       petType: dto.petType,
       ownerName: dto.ownerName,
       ownerPhone: dto.ownerPhone,
-      service: pricing.name,
-      serviceSnapshot: pricing,
+      service: pricing.service,
+      serviceSnapshot: pricing.serviceSnapshot,
+      services: pricing.services,
       groomer: dto.groomer,
       bookingAt,
       estimatedEndAt,
       status: dto.status ?? 'Menunggu',
       notes: dto.notes ?? '',
-      price: pricing.finalPrice,
+      price: pricing.totalPrice,
       payments: [],
       paymentStatus: 'Belum Lunas',
     });
@@ -92,9 +103,19 @@ export class BookingsService {
         price: booking.price,
       },
     });
-    this.eventsGateway.emit('bookingCreated', this.toResponse(booking));
+    const response = this.toResponse(booking);
+    this.eventsGateway.emit('bookingCreated', response);
+    await this.notificationsService.create({
+      type: 'booking_created',
+      source: actorId ? 'admin' : 'mobile',
+      title: 'Booking grooming baru',
+      message: `${booking.petName} - ${booking.ownerName} membuat booking ${booking.service}.`,
+      resource: 'tt_booking',
+      resourceId: booking.id,
+      payload: response,
+    });
 
-    return this.toResponse(booking);
+    return response;
   }
 
   async update(id: string, dto: UpdateBookingDto, actorId?: string) {
@@ -117,33 +138,25 @@ export class BookingsService {
     if (dto.estimatedEndAt !== undefined)
       patch.estimatedEndAt = new Date(dto.estimatedEndAt);
     if (dto.notes !== undefined) patch.notes = dto.notes;
+    if (dto.deliveryStatus !== undefined)
+      patch.deliveryStatus = dto.deliveryStatus;
 
     if (this.shouldRecalculatePricing(dto)) {
-      const pricing = await this.resolvePricing({
-        serviceId:
-          dto.serviceId ??
-          existingBooking.serviceSnapshot?.serviceId?.toString(),
-        service: dto.service ?? existingBooking.service,
-        petWeightKg:
-          dto.petWeightKg ?? existingBooking.serviceSnapshot?.petWeightKg,
-        selectedPriceRuleLabel:
-          dto.selectedPriceRuleLabel ??
-          existingBooking.serviceSnapshot?.selectedRuleLabel,
-        selectedPriceRuleIndex:
-          dto.selectedPriceRuleIndex ??
-          existingBooking.serviceSnapshot?.selectedRuleIndex,
-      });
+      const pricing = await this.resolveBookingPricing(
+        this.buildPricingInputForUpdate(dto, existingBooking),
+      );
       const bookingAt =
         patch.bookingAt instanceof Date
           ? patch.bookingAt
           : existingBooking.bookingAt;
-      patch.service = pricing.name;
-      patch.serviceSnapshot = pricing;
-      patch.price = pricing.finalPrice;
+      patch.service = pricing.service;
+      patch.serviceSnapshot = pricing.serviceSnapshot;
+      patch.services = pricing.services;
+      patch.price = pricing.totalPrice;
 
       if (dto.estimatedEndAt === undefined) {
         patch.estimatedEndAt = new Date(
-          bookingAt.getTime() + pricing.durationMinutes * 60_000,
+          bookingAt.getTime() + pricing.totalDurationMinutes * 60_000,
         );
       }
 
@@ -152,7 +165,7 @@ export class BookingsService {
         0,
       );
       patch.paymentStatus =
-        totalPaid >= pricing.finalPrice ? 'Lunas' : 'Belum Lunas';
+        totalPaid >= pricing.totalPrice ? 'Lunas' : 'Belum Lunas';
     }
 
     const booking = await this.bookingModel.findByIdAndUpdate(
@@ -355,6 +368,79 @@ export class BookingsService {
     };
   }
 
+  private async resolveBookingPricing(
+    input: CreateBookingDto | UpdateBookingDto,
+  ): Promise<ResolvedBookingPricing> {
+    const serviceInputs = this.normalizeServiceInputs(input);
+    const services = await Promise.all(
+      serviceInputs.map((serviceInput) => this.resolvePricing(serviceInput)),
+    );
+    const totalPrice = services.reduce(
+      (total, service) => total + service.finalPrice,
+      0,
+    );
+    const totalDurationMinutes = services.reduce(
+      (total, service) => total + service.durationMinutes,
+      0,
+    );
+
+    return {
+      service: services.map((service) => service.name).join(', '),
+      serviceSnapshot: services[0],
+      services,
+      totalPrice,
+      totalDurationMinutes,
+    };
+  }
+
+  private normalizeServiceInputs(
+    input: CreateBookingDto | UpdateBookingDto,
+  ): PricingInput[] {
+    if (input.services?.length) {
+      return input.services.map((service) => ({
+        serviceId: service.serviceId,
+        service: service.service,
+        petWeightKg: service.petWeightKg ?? input.petWeightKg,
+        selectedPriceRuleLabel: service.selectedPriceRuleLabel,
+        selectedPriceRuleIndex: service.selectedPriceRuleIndex,
+      }));
+    }
+
+    return [
+      {
+        serviceId: input.serviceId,
+        service: input.service,
+        petWeightKg: input.petWeightKg,
+        selectedPriceRuleLabel: input.selectedPriceRuleLabel,
+        selectedPriceRuleIndex: input.selectedPriceRuleIndex,
+      },
+    ];
+  }
+
+  private buildPricingInputForUpdate(
+    dto: UpdateBookingDto,
+    existingBooking: TtBookingDocument,
+  ): UpdateBookingDto {
+    if (dto.services !== undefined) {
+      return dto;
+    }
+
+    return {
+      ...dto,
+      serviceId:
+        dto.serviceId ?? existingBooking.serviceSnapshot?.serviceId?.toString(),
+      service: dto.service ?? existingBooking.service,
+      petWeightKg:
+        dto.petWeightKg ?? existingBooking.serviceSnapshot?.petWeightKg,
+      selectedPriceRuleLabel:
+        dto.selectedPriceRuleLabel ??
+        existingBooking.serviceSnapshot?.selectedRuleLabel,
+      selectedPriceRuleIndex:
+        dto.selectedPriceRuleIndex ??
+        existingBooking.serviceSnapshot?.selectedRuleIndex,
+    };
+  }
+
   private async resolvePricing(
     input: PricingInput,
   ): Promise<BookingServiceSnapshot> {
@@ -487,6 +573,7 @@ export class BookingsService {
 
   private shouldRecalculatePricing(dto: UpdateBookingDto) {
     return (
+      dto.services !== undefined ||
       dto.serviceId !== undefined ||
       dto.service !== undefined ||
       dto.petWeightKg !== undefined ||
@@ -556,9 +643,39 @@ export class BookingsService {
         },
       },
       {
+        $addFields: {
+          resolvedServices: {
+            $cond: [
+              { $gt: [{ $size: { $ifNull: ['$services', []] } }, 0] },
+              '$services',
+              [
+                {
+                  name: { $ifNull: ['$serviceSnapshot.name', '$service'] },
+                  finalPrice: '$price',
+                },
+              ],
+            ],
+          },
+        },
+      },
+      { $unwind: '$resolvedServices' },
+      {
         $group: {
-          _id: { $ifNull: ['$serviceSnapshot.name', '$service'] },
-          total: { $sum: '$payments.amount' },
+          _id: '$resolvedServices.name',
+          total: {
+            $sum: {
+              $cond: [
+                { $gt: ['$price', 0] },
+                {
+                  $multiply: [
+                    '$payments.amount',
+                    { $divide: ['$resolvedServices.finalPrice', '$price'] },
+                  ],
+                },
+                '$payments.amount',
+              ],
+            },
+          },
         },
       },
       { $sort: { total: -1 } },
@@ -691,7 +808,13 @@ export class BookingsService {
       ownerName: booking.ownerName,
       ownerPhone: booking.ownerPhone,
       service: booking.service,
-      serviceSnapshot: booking.serviceSnapshot,
+      serviceSnapshot: this.normalizeServiceSnapshot(booking.serviceSnapshot),
+      services: (booking.services?.length
+        ? booking.services
+        : booking.serviceSnapshot
+          ? [booking.serviceSnapshot]
+          : []
+      ).map((service) => this.normalizeServiceSnapshot(service)),
       groomer: booking.groomer,
       bookingAt: booking.bookingAt,
       estimatedEndAt: booking.estimatedEndAt,
@@ -700,8 +823,26 @@ export class BookingsService {
       price: booking.price,
       payments: booking.payments ?? [],
       paymentStatus: booking.paymentStatus ?? 'Belum Lunas',
+      deliveryMode: booking.deliveryMode ?? 'self',
+      pickupAddress: booking.pickupAddress ?? '',
+      pickupDistanceKm: booking.pickupDistanceKm,
+      pickupFee: booking.pickupFee ?? 0,
+      mobilePaymentMethod: booking.mobilePaymentMethod ?? '',
+      mobilePaymentProofPath: booking.mobilePaymentProofPath ?? '',
+      mobilePaymentProofUploadedAt: booking.mobilePaymentProofUploadedAt,
+      deliveryStatus:
+        booking.deliveryStatus ??
+        (booking.deliveryMode === 'pickup' ? 'Menunggu Jemput' : 'Tidak Ada'),
       createdAt: withTimestamps.createdAt,
       updatedAt: withTimestamps.updatedAt,
+    };
+  }
+
+  private normalizeServiceSnapshot(snapshot?: BookingServiceSnapshot) {
+    if (!snapshot) return undefined;
+    return {
+      ...snapshot,
+      serviceId: snapshot.serviceId ? String(snapshot.serviceId) : undefined,
     };
   }
 }

@@ -1082,8 +1082,8 @@ export function CustomerPetsPage() {
           <h2 className="text-[22px] font-extrabold leading-tight tracking-[-0.04em]">
             Hewan & Customer
           </h2>
-          <p className="mt-1 text-[12px] font-medium text-[#4f5875]">
-            Kelola data hewan peliharaan dan pelanggan
+          <p className="mt-1 text-[12px] font-semibold text-[#6b7280]">
+            <span className="text-[#5b2eff]">Dashboard</span> / Hewan & Customer
           </p>
         </div>
         <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:gap-3 md:w-auto md:justify-end">
@@ -1528,8 +1528,6 @@ export function CustomerPetsPage() {
               <span className="font-bold text-[#111827]">
                 {deleteTarget.nama_hewan}
               </span>{" "}
-              akan soft delete dengan mengubah{" "}
-              <span className="font-bold">status_delete</span> menjadi true.
             </p>
             <div className="mt-6 flex gap-3">
               <button

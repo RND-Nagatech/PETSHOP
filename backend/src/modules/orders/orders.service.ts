@@ -8,6 +8,8 @@ import { Model, Types } from 'mongoose';
 import { AuditService } from '../audit/audit.service';
 import { Counter, CounterDocument } from '../customers/schemas/counter.schema';
 import { Product, ProductDocument } from '../products/schemas/product.schema';
+import { EventsGateway } from '../../gateways/events.gateway';
+import { NotificationsService } from '../notifications/notifications.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { ListOrdersDto } from './dto/list-orders.dto';
 import { Order, OrderDocument } from './schemas/order.schema';
@@ -29,9 +31,15 @@ export class OrdersService {
     @InjectModel(Counter.name)
     private readonly counterModel: Model<CounterDocument>,
     private readonly auditService: AuditService,
+    private readonly eventsGateway: EventsGateway,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
-  async create(dto: CreateOrderDto, actorId?: string) {
+  async create(
+    dto: CreateOrderDto,
+    actorId?: string,
+    source: 'admin' | 'mobile' = 'admin',
+  ) {
     // 1. Validate and fetch products
     const productIds = dto.items.map((item) => item.productId);
     const products = await this.productModel.find({
@@ -69,10 +77,13 @@ export class OrdersService {
 
     const subtotal = orderItems.reduce((s, i) => s + i.subtotal, 0);
     const discount = dto.discount ?? 0;
-    const total = Math.max(0, subtotal - discount);
+    const shippingFee = dto.shippingFee ?? 0;
+    const total = Math.max(0, subtotal - discount + shippingFee);
     const cashReceived = dto.cashReceived ?? 0;
     const cashChange =
-      dto.paymentMethod === 'cash' ? Math.max(0, cashReceived - total) : 0;
+      dto.paymentMethod === 'cash' || dto.paymentMethod === 'cod'
+        ? Math.max(0, cashReceived - total)
+        : 0;
 
     // 4. Generate no_transaksi with date prefix
     const now = new Date();
@@ -102,11 +113,13 @@ export class OrdersService {
       items: orderItems,
       subtotal,
       discount,
+      shippingFee,
       total,
       paymentMethod: dto.paymentMethod,
       cashReceived,
       cashChange,
       notes: dto.notes ?? '',
+      shippingAddress: dto.shippingAddress,
       status,
     });
 
@@ -140,7 +153,19 @@ export class OrdersService {
       meta: { no_transaksi, total },
     });
 
-    return this.toResponse(order);
+    const response = this.toResponse(order);
+    this.eventsGateway.emit('orderCreated', response);
+    await this.notificationsService.create({
+      type: 'order_created',
+      source,
+      title: source === 'mobile' ? 'Pesanan mobile baru' : 'Transaksi baru',
+      message: `${no_transaksi} berhasil dibuat dengan total Rp ${total.toLocaleString('id-ID')}.`,
+      resource: 'tt_orders',
+      resourceId: order.id,
+      payload: response,
+    });
+
+    return response;
   }
 
   async findAll(query: ListOrdersDto) {
@@ -186,11 +211,13 @@ export class OrdersService {
       items: order.items,
       subtotal: order.subtotal,
       discount: order.discount,
+      shippingFee: order.shippingFee ?? 0,
       total: order.total,
       paymentMethod: order.paymentMethod,
       cashReceived: order.cashReceived,
       cashChange: order.cashChange,
       notes: order.notes,
+      shippingAddress: order.shippingAddress,
       status: order.status,
       createdAt: order.createdAt,
       updatedAt: order.updatedAt,

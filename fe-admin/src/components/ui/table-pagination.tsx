@@ -42,7 +42,7 @@ export function TablePagination({
     return (
         <div className="mt-auto flex flex-col gap-3 pt-5 text-[13px] font-medium text-[#6b7280] sm:flex-row sm:items-center sm:justify-between">
             {/* Left: per-page selector */}
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
                 <span>Tampilkan</span>
                 <div className="w-24">
                     <AppDropdown
@@ -56,8 +56,8 @@ export function TablePagination({
             </div>
 
             {/* Right: count + page buttons */}
-            <div className="flex items-center gap-2">
-                <p>
+            <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                <p className="w-full sm:w-auto">
                     Menampilkan {from} - {to} dari {totalItems} data
                 </p>
                 <button

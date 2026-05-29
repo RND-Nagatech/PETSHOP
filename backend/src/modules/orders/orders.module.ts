@@ -6,6 +6,8 @@ import { Product, ProductSchema } from '../products/schemas/product.schema';
 import { OrdersController } from './orders.controller';
 import { OrdersService } from './orders.service';
 import { Order, OrderSchema } from './schemas/order.schema';
+import { NotificationsModule } from '../notifications/notifications.module';
+import { EventsGateway } from '../../gateways/events.gateway';
 
 @Module({
   imports: [
@@ -15,9 +17,10 @@ import { Order, OrderSchema } from './schemas/order.schema';
       { name: Counter.name, schema: CounterSchema },
     ]),
     AuditModule,
+    NotificationsModule,
   ],
   controllers: [OrdersController],
-  providers: [OrdersService],
+  providers: [OrdersService, EventsGateway],
   exports: [OrdersService],
 })
 export class OrdersModule {}

@@ -9,6 +9,12 @@ import { Customer, CustomerSchema } from '../customers/schemas/customer.schema';
 import { TtBooking, TtBookingSchema } from '../bookings/schemas/booking.schema';
 import { WhatsappLog, WhatsappLogSchema } from '../whatsapp/schemas/whatsapp-log.schema';
 import { WhatsappModule } from '../whatsapp/whatsapp.module';
+import { EventsGateway } from '../../gateways/events.gateway';
+import {
+  AppNotification,
+  AppNotificationSchema,
+} from './schemas/notification.schema';
+import { NotificationsService } from './notifications.service';
 
 @Module({
   imports: [
@@ -17,11 +23,18 @@ import { WhatsappModule } from '../whatsapp/whatsapp.module';
       { name: Customer.name, schema: CustomerSchema },
       { name: TtBooking.name, schema: TtBookingSchema },
       { name: WhatsappLog.name, schema: WhatsappLogSchema },
+      { name: AppNotification.name, schema: AppNotificationSchema },
     ]),
     WhatsappModule,
   ],
   controllers: [NotificationsController],
-  providers: [GroomingReminderService, GroomingReminderProcessor, GroomingReminderScheduler],
-  exports: [GroomingReminderService],
+  providers: [
+    NotificationsService,
+    GroomingReminderService,
+    GroomingReminderProcessor,
+    GroomingReminderScheduler,
+    EventsGateway,
+  ],
+  exports: [NotificationsService, GroomingReminderService],
 })
 export class NotificationsModule { }

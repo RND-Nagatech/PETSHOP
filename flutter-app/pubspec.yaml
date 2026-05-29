@@ -34,7 +34,16 @@ dependencies:
   flutter_screenutil: ^5.9.0
   flutter_svg: ^2.0.9
   cached_network_image: ^3.3.0
+  image_picker: ^1.1.2
   google_fonts: ^6.1.0
+  flutter_map: ^6.2.1
+  latlong2: ^0.9.1
+  geolocator: ^11.1.0
+  
+  # Firebase
+  firebase_core: ^2.8.0
+  firebase_messaging: ^14.4.0
+  flutter_local_notifications: ^21.0.0
   
   # Storage
   shared_preferences: ^2.2.2

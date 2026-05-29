@@ -6,7 +6,7 @@ class AppConstants {
   static const String appTagline = 'Petshop & Grooming';
 
   // API
-  static const String baseUrl = 'http://192.168.100.131:3003/api/v1';
+  static const String baseUrl = 'http://192.168.19.78:3003/api/v1';
   static const Duration connectionTimeout = Duration(seconds: 30);
   static const Duration receiveTimeout = Duration(seconds: 30);
 

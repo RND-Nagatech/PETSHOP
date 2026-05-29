@@ -117,7 +117,7 @@ class _KategoriPageState extends State<KategoriPage>
     return BlocProvider(
       create: (_) => getIt<KeranjangBloc>()..add(const KeranjangRequested()),
       child: Scaffold(
-        backgroundColor: const Color(0xFFFBFAFF),
+        backgroundColor: Colors.white,
         bottomNavigationBar: BlocBuilder<KeranjangBloc, KeranjangState>(
           builder: (context, cartState) {
             return PawCareBottomNavigation(
@@ -146,84 +146,89 @@ class _KategoriBody extends StatelessWidget {
   Widget build(BuildContext context) {
     return SafeArea(
       bottom: false,
-      child: BlocBuilder<KategoriBloc, KategoriState>(
-        builder: (context, state) {
-          final isLoading =
-              state is KategoriLoading || state is KategoriInitial;
-          final data =
-              state is KategoriLoaded ? state.data : const KategoriData.empty();
+      child: ColoredBox(
+        color: const Color(0xFFFBFAFF),
+        child: BlocBuilder<KategoriBloc, KategoriState>(
+          builder: (context, state) {
+            final isLoading =
+                state is KategoriLoading || state is KategoriInitial;
+            final data = state is KategoriLoaded
+                ? state.data
+                : const KategoriData.empty();
 
-          return Column(
-            children: [
-              BlocBuilder<KeranjangBloc, KeranjangState>(
-                builder: (context, cartState) {
-                  return _KategoriHeader(
-                    onBack: onBack,
-                    cartCount: cartState.keranjang.totalItems,
-                  );
-                },
-              ),
-              Expanded(
-                child: RefreshIndicator(
-                  color: AppColors.primaryPurple,
-                  onRefresh: () async {
-                    context.read<KategoriBloc>().add(const KategoriRefreshed());
+            return Column(
+              children: [
+                BlocBuilder<KeranjangBloc, KeranjangState>(
+                  builder: (context, cartState) {
+                    return _KategoriHeader(
+                      onBack: onBack,
+                      cartCount: cartState.keranjang.totalItems,
+                    );
                   },
-                  child: CustomScrollView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    slivers: [
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: EdgeInsets.fromLTRB(18.w, 22.h, 18.w, 18.h),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (state is KategoriError)
-                                _ErrorCard(
-                                  message: state.message,
-                                  onRetry: () => context
-                                      .read<KategoriBloc>()
-                                      .add(const KategoriRequested()),
-                                )
-                              else ...[
-                                _SectionHeader(
-                                  title: 'Kategori Produk',
-                                  onSeeAll: () {},
-                                ),
-                                SizedBox(height: 14.h),
-                                isLoading
-                                    ? const _CategoryGridSkeleton()
-                                    : _ProductCategoryGrid(
-                                        items: data.productCategories,
-                                        onTap: onFlyToCart,
-                                      ),
-                                SizedBox(height: 26.h),
-                                const Divider(color: Color(0xFFE8EAF4)),
-                                SizedBox(height: 24.h),
-                                _SectionHeader(
-                                  title: 'Kategori Layanan',
-                                  onSeeAll: () {},
-                                ),
-                                SizedBox(height: 14.h),
-                                isLoading
-                                    ? const _ServiceGridSkeleton()
-                                    : _ServiceCategoryGrid(
-                                        items: data.serviceCategories,
-                                        onTap: onFlyToCart,
-                                      ),
+                ),
+                Expanded(
+                  child: RefreshIndicator(
+                    color: AppColors.primaryPurple,
+                    onRefresh: () async {
+                      context
+                          .read<KategoriBloc>()
+                          .add(const KategoriRefreshed());
+                    },
+                    child: CustomScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      slivers: [
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding:
+                                EdgeInsets.fromLTRB(18.w, 22.h, 18.w, 18.h),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (state is KategoriError)
+                                  _ErrorCard(
+                                    message: state.message,
+                                    onRetry: () => context
+                                        .read<KategoriBloc>()
+                                        .add(const KategoriRequested()),
+                                  )
+                                else ...[
+                                  _SectionHeader(
+                                    title: 'Kategori Produk',
+                                  ),
+                                  SizedBox(height: 14.h),
+                                  isLoading
+                                      ? const _CategoryGridSkeleton()
+                                      : _ProductCategoryGrid(
+                                          items: data.productCategories,
+                                          onTap: onFlyToCart,
+                                        ),
+                                  SizedBox(height: 26.h),
+                                  const Divider(color: Color(0xFFE8EAF4)),
+                                  SizedBox(height: 24.h),
+                                  _SectionHeader(
+                                    title: 'Kategori Layanan',
+                                  ),
+                                  SizedBox(height: 14.h),
+                                  isLoading
+                                      ? const _ServiceGridSkeleton()
+                                      : _ServiceCategoryGrid(
+                                          items: data.serviceCategories,
+                                          onTap: onFlyToCart,
+                                        ),
+                                ],
                               ],
-                            ],
+                            ),
                           ),
                         ),
-                      ),
-                      SliverToBoxAdapter(child: SizedBox(height: 18.h)),
-                    ],
+                        SliverToBoxAdapter(child: SizedBox(height: 18.h)),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            ],
-          );
-        },
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -328,9 +333,9 @@ class _KategoriHeader extends StatelessWidget {
 
 class _SectionHeader extends StatelessWidget {
   final String title;
-  final VoidCallback onSeeAll;
+  final VoidCallback? onSeeAll;
 
-  const _SectionHeader({required this.title, required this.onSeeAll});
+  const _SectionHeader({required this.title, this.onSeeAll});
 
   @override
   Widget build(BuildContext context) {
@@ -346,21 +351,22 @@ class _SectionHeader extends StatelessWidget {
             ),
           ),
         ),
-        InkWell(
-          onTap: onSeeAll,
-          borderRadius: BorderRadius.circular(99),
-          child: Row(
-            children: [
-              Text(
-                'Lihat Semua',
-                style: AppTextStyles.link.copyWith(fontSize: 13.sp),
-              ),
-              SizedBox(width: 4.w),
-              Icon(Icons.chevron_right_rounded,
-                  color: AppColors.primaryPurple, size: 22.sp),
-            ],
+        if (onSeeAll != null)
+          InkWell(
+            onTap: onSeeAll,
+            borderRadius: BorderRadius.circular(99),
+            child: Row(
+              children: [
+                Text(
+                  'Lihat Semua',
+                  style: AppTextStyles.link.copyWith(fontSize: 13.sp),
+                ),
+                SizedBox(width: 4.w),
+                Icon(Icons.chevron_right_rounded,
+                    color: AppColors.primaryPurple, size: 22.sp),
+              ],
+            ),
           ),
-        ),
       ],
     );
   }

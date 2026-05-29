@@ -11,7 +11,6 @@ import {
 } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { AdjustStockDto } from './dto/adjust-stock.dto';
 import { CreateProductDto } from './dto/create-product.dto';
 import { ListProductsDto } from './dto/list-products.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
@@ -49,19 +48,6 @@ export class ProductsController {
       success: true,
       message: 'Product created',
       data: await this.productsService.create(dto, userId),
-    };
-  }
-
-  @Patch(':id/stock')
-  async adjustStock(
-    @Param('id') id: string,
-    @Body() dto: AdjustStockDto,
-    @CurrentUser('sub') userId: string,
-  ) {
-    return {
-      success: true,
-      message: 'Stock adjusted',
-      data: await this.productsService.adjustStock(id, dto, userId),
     };
   }
 

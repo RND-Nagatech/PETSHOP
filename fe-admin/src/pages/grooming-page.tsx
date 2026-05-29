@@ -4,7 +4,6 @@ import { TablePagination } from "../components/ui/table-pagination";
 import { CurrencyInput } from "../components/ui/currency-input";
 import { NumberInput } from "../components/ui/number-input";
 import {
-  Bell,
   CalendarDays,
   CheckCircle2,
   Edit3,
@@ -35,6 +34,7 @@ import type {
   GroomingServiceItem,
   GroomingStatus,
 } from "../services/grooming-service";
+import { NotificationBell } from "../components/notifications/notification-bell";
 
 const tabs: Array<"all" | GroomingCategory> = [
   "all",
@@ -776,15 +776,7 @@ export function GroomingPage() {
           </p>
         </div>
         <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:gap-3 md:w-auto md:justify-end">
-          <button
-            type="button"
-            className="relative grid h-10 w-10 shrink-0 place-items-center rounded-full border border-[#dde2ec] bg-white text-[#111827] shadow-sm"
-          >
-            <Bell size={18} />
-            <span className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-[#ff3347] text-[10px] font-extrabold text-white">
-              3
-            </span>
-          </button>
+          <NotificationBell />
           <div className="flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-[8px] border border-[#dfe4ef] bg-white px-3 text-[13px] font-semibold text-[#19213d] shadow-sm sm:flex-initial sm:px-4">
             <CalendarDays size={16} className="shrink-0 text-[#4f5875]" />
             <span className="truncate">{todayLabel}</span>
